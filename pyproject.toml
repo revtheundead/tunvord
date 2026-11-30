@@ -1,0 +1,75 @@
+[project]
+name = "tunvord"
+dynamic = ["version"]
+description = "Python tools for the tunvord inference engine: capture, probes, calibration and reference data"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+# The base install stays light: importing tunvord never loads torch, transformers or
+# scikit-learn (python/tests/test_import.py). TOML is read with the standard library.
+dependencies = ["numpy>=2.5.5", "safetensors>=0.8.0"]
+
+[project.optional-dependencies]
+# The Hugging Face reference harness: fp32 on CPU.
+reference = ["torch==2.15.0", "transformers==5.24.1", "huggingface-hub==2.5.0"]
+
+[project.scripts]
+tunvord-lab = "tunvord.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+  "pyright[nodejs]==1.1.414",
+  "pre-commit==4.7.0",
+  # The same major as the pinned LLVM.
+  "clang-format==22.1.8",
+  "clang-tidy==22.1.8",
+]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "VERSION"
+pattern = "^(?P<version>[^\\s]+)$"
+
+[tool.hatch.build.targets.wheel]
+packages = ["python/src/tunvord"]
+
+[tool.hatch.build.targets.sdist]
+include = ["python/src/tunvord", "VERSION", "README.md", "LICENSE", "NOTICE"]
+
+[tool.uv]
+python-preference = "only-managed"
+required-version = ">=0.13.6"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests", "export"]
+pythonpath = ["export", "scripts"]
+addopts = ["-ra", "--strict-markers"]
+markers = ["reference: needs the [reference] extra and downloads Qwen3-0.6B"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["python/src", "python/tests", "scripts"]
+# Copied from Hulder and kept byte-comparable with it (export/test_divergence.py).
+extend-exclude = ["export"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pyright]
+include = ["python/src"]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "Plain text, teacher-forced. Synthetic and public-domain style sentences only.",
+  "prompts": [
+    "The capital of France is Paris, and the capital of Italy is",
+    "def fibonacci(n):\n    if n < 2:\n        return n\n    return",
+    "Water boils at 100 degrees Celsius at sea level, but at higher altitudes it boils at a",
+    "Ein kleiner Hund lief über die Straße, und das Auto hielt an, weil",
+    "1, 1, 2, 3, 5, 8, 13, 21, 34,"
+  ]
+}

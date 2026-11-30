@@ -1,0 +1,8 @@
+* text=auto eol=lf
+# Reference data and test fixtures are binary
+*.gguf binary
+*.safetensors binary
+*.npz binary
+*.bin binary
+tests/reference/** binary
+tests/fixtures/** binary

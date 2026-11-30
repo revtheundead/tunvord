@@ -1,0 +1,131 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.10"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - name: Python environment
+        run: uv sync --locked
+      - name: Format and hooks
+        run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
+      - name: Type check (pyright strict)
+        run: uv run --no-sync pyright
+      - name: Repository checks
+        run: |
+          python3 scripts/check_cxx_features.py
+          python3 scripts/check_perf_markers.py
+          python3 scripts/check_licences.py
+      - name: clang-tidy
+        run: |
+          python3 scripts/toolchain.py fetch cmake ninja llvm
+          .cache/toolchain/cmake/bin/cmake --preset clang-debug
+          git ls-files '*.cpp' | xargs uv run --no-sync clang-tidy -p build/clang-debug --quiet
+
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Python environment
+        run: uv sync --locked
+      - name: Tests
+        run: uv run --no-sync pytest
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: gcc-debug, tools: "cmake ninja" }
+          - { preset: clang-debug, tools: "cmake ninja llvm" }
+          - { preset: clang-asan, tools: "cmake ninja llvm" }
+    runs-on: ubuntu-24.04
+    name: build (${{ matrix.preset }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - name: Pinned tools
+        run: python3 scripts/toolchain.py fetch ${{ matrix.tools }}
+      - name: Configure, build and test
+        run: .cache/toolchain/cmake/bin/cmake --workflow --preset ${{ matrix.preset }}
+
+  arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - name: Pinned tools
+        run: python3 scripts/toolchain.py fetch cmake ninja
+      - name: Configure, build and test
+        run: .cache/toolchain/cmake/bin/cmake --workflow --preset gcc-debug
+
+  toolchains:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: C++23 features on the Alpine Clang release lane
+        run: |
+          image=$(python3 -c "import json; print(json.load(open('cmake/toolchain.json'))['alpine']['image'])")
+          packages=$(python3 -c "import json; print(' '.join(json.load(open('cmake/toolchain.json'))['alpine']['packages']))")
+          docker run --rm -v "$PWD:/src:ro" -w /src "$image" sh -euc "
+            apk add --no-cache $packages
+            clang++ --version
+            clang++ -std=c++23 -static -Wall -Wextra -Wpedantic -Werror tests/unit/cxx23/cxx23_features_test.cpp -o /tmp/cxx23
+            /tmp/cxx23"
+      - name: C++23 features with zig cc
+        run: |
+          python3 scripts/toolchain.py fetch zig
+          mkdir -p build/zig
+          .cache/toolchain/zig/zig c++ -std=c++23 -target x86_64-linux-musl -static -Wall -Wextra -Wpedantic -Werror tests/unit/cxx23/cxx23_features_test.cpp -o build/zig/cxx23
+          build/zig/cxx23
+
+  ci-summary:
+    if: always()
+    needs: [lint, python, build, arm, toolchains]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every required job passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          python3 -c "import json, os, sys; r = json.loads(os.environ['RESULTS']); sys.exit(0 if r and all(x == 'success' for x in r) else 1)"

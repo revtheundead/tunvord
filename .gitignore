@@ -1,0 +1,21 @@
+# Toolchain, dependency and build caches (pinned and verified, never committed)
+/.cache/
+/build/
+/out/
+# Worktrees live under the repo, never committed
+/.worktrees/
+# Python
+.venv/
+__pycache__/
+*.pyc
+# Node
+node_modules/
+# Models and large data come from pinned downloads or the CI cache, never from git
+*.gguf
+*.safetensors
+*.npz
+/data/raw/
+# The MLflow store is rebuildable from committed manifests
+/mlruns/
+mlflow.db
+/.cache-fetch.log

@@ -1,0 +1,24 @@
+# A curated set, warnings as errors, run in CI against the clang-debug compile database.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  performance-*,
+  cert-err33-c,
+  cert-err34-c,
+  cert-err58-cpp,
+  cert-flp30-c,
+  cert-msc50-cpp,
+  cert-msc51-cpp,
+  cert-oop58-cpp,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-using,
+  modernize-use-nodiscard,
+  modernize-use-equals-default,
+  modernize-use-equals-delete,
+  modernize-make-unique,
+  modernize-avoid-c-arrays
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(src|tests|bench)/.*'
+SystemHeaders: false

@@ -1,0 +1,36 @@
+# Fast hooks, seconds per commit. Install with: uv run pre-commit install
+# The tools come from uv.lock, so the hooks use the same pinned versions as CI.
+# docs/ holds byte-checked copies that must not be reformatted.
+exclude: ^docs/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --no-sync ruff check --fix --force-exclude
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --no-sync ruff format --force-exclude
+        language: system
+        types: [python]
+      - id: clang-format
+        name: clang-format
+        entry: uv run --no-sync clang-format -i
+        language: system
+        types_or: [c++, c]
+      - id: public-files
+        name: public files reveal nothing private
+        entry: sh -c 'test ! -d export || uv run --no-sync pytest -q -p no:cacheprovider export/test_public.py'
+        language: system
+        pass_filenames: false
+        always_run: true
