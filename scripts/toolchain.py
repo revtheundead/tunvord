@@ -4,7 +4,9 @@
     python3 scripts/toolchain.py verify
 
 Each archive is downloaded to .cache/downloads/, checked against its pinned sha256, and
-unpacked to .cache/toolchain/<tool>/. A stamp file records the version and hash, so a fetch
+unpacked to .cache/toolchain/<tool>/. A tool with a "keep" list unpacks only those paths (a
+path ending in / keeps everything under it): the full LLVM release is 12 GB unpacked, more
+than a CI runner has free, and the build needs about 650 MB of it. A stamp file records the version and hash, so a fetch
 that is already done is skipped. `verify` re-hashes every kept archive and fails on any
 mismatch, which is the check to run before a benchmark, eval, gate or release, and whenever a
 build fails in a way that makes no sense. Standard library only, so it runs before anything
@@ -57,7 +59,11 @@ def download(url: str, target: Path, expected: str) -> None:
     partial.replace(target)
 
 
-def unpack(archive: Path, dest: Path, strip: int) -> None:
+def kept(name: str, keep: list[str] | None) -> bool:
+    return keep is None or any(name == k or (k.endswith("/") and name.startswith(k)) for k in keep)
+
+
+def unpack(archive: Path, dest: Path, strip: int, keep: list[str] | None = None) -> None:
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         staging = Path(tmp)
         if archive.suffix == ".zip":
@@ -68,8 +74,16 @@ def unpack(archive: Path, dest: Path, strip: int) -> None:
                     if mode:
                         extracted.chmod(mode)
         else:
-            with tarfile.open(archive) as t:
-                t.extractall(staging, filter="tar")
+            # Streamed, so only the kept members are written, in one pass over the archive.
+            with tarfile.open(archive, "r|*") as t:
+                for member in t:
+                    inner = "/".join(member.name.split("/")[strip:])
+                    if inner and kept(inner, keep):
+                        member.name = inner
+                        if member.islnk():
+                            member.linkname = "/".join(member.linkname.split("/")[strip:])
+                        t.extract(member, staging, filter="tar")
+            strip = 0
         top = staging
         for _ in range(strip):
             (only,) = list(top.iterdir())
@@ -87,14 +101,15 @@ def fetch(names: list[str]) -> None:
         entry = pin[host]
         dest = TOOLCHAIN / name
         stamp = TOOLCHAIN / f"{name}.stamp"
-        want = f"{pin['version']} {entry['sha256']}\n"
+        keep = pin.get("keep")
+        want = f"{pin['version']} {entry['sha256']} keep={keep}\n"
         if dest.exists() and stamp.exists() and stamp.read_text() == want:
             print(f"{name} {pin['version']}: present")
             continue
         archive = DOWNLOADS / entry["url"].rsplit("/", 1)[1]
         download(entry["url"], archive, entry["sha256"])
         TOOLCHAIN.mkdir(parents=True, exist_ok=True)
-        unpack(archive, dest, pin["strip_components"])
+        unpack(archive, dest, pin["strip_components"], keep)
         stamp.write_text(want)
         print(f"{name} {pin['version']}: unpacked to {dest.relative_to(ROOT)}")
 
