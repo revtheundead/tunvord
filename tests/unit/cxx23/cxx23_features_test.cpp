@@ -39,7 +39,7 @@ int failures = 0;
 
 void check(bool ok, const char* what) {
     if (!ok) {
-        std::fprintf(stderr, "FAIL: %s\n", what);
+        static_cast<void>(std::fprintf(stderr, "FAIL: %s\n", what));
         ++failures;
     }
 }
@@ -47,14 +47,15 @@ void check(bool ok, const char* what) {
 }  // namespace
 
 int main() {
-    check(parse(3).and_then([](int v) { return parse(v + 1); }).value() == 4, "expected and_then");
+    const auto chained = parse(3).and_then([](int v) { return parse(v + 1); });
+    check(chained.has_value() && *chained == 4, "expected and_then");
     check(parse(-1).error() == Kind::b, "expected error");
     check(parse(-1).transform_error([](Kind k) { return std::to_underlying(k); }).error() == 2,
           "expected transform_error");
     check(name_length(Kind::a) == 1, "unreachable after an exhaustive switch");
     check(std::byteswap(std::uint32_t{0x01020304U}) == 0x04030201U, "byteswap");
     if (failures == 0) {
-        std::puts("C++23 feature list: all features work");
+        static_cast<void>(std::puts("C++23 feature list: all features work"));
     }
     return failures == 0 ? 0 : 1;
 }

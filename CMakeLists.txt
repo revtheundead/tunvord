@@ -6,6 +6,8 @@ project(tunvord VERSION ${TUNVORD_VERSION} LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# No C++ modules: support is patchy across cross-compilers and clang-tidy.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(TUNVORD_WERROR "Treat compiler warnings as errors" OFF)
 option(TUNVORD_BUILD_TESTS "Build the unit tests" ON)
