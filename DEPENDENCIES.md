@@ -48,6 +48,8 @@ Pinned in `cmake/deps.cmake` by URL and SHA-256, downloaded into `.cache/fetchco
 |---|---|---|---|---|
 | `googletest` | 1.18.0 | BSD-3-Clause | unit tests | [GitHub release asset](https://github.com/google/googletest/releases/tag/v1.18.0) |
 | `benchmark` | 1.10.0 | Apache-2.0 | kernel micro-benchmarks | [GitHub tag archive](https://github.com/google/benchmark/releases/tag/v1.10.0) |
+| `pcre2` | 10.49 | BSD-3-Clause WITH PCRE2-exception | the tokenizer's pre-tokenizer regex, built static, 8-bit, JIT off | [GitHub release asset](https://github.com/PCRE2Project/pcre2/releases/tag/pcre2-10.49), checked 2026-12-01; its GPG signature was not checked |
+| `utf8proc` | 2.12.0 | MIT | NFC normalisation before tokenizing | [GitHub release asset](https://github.com/JuliaStrings/utf8proc/releases/tag/v2.12.0), checked 2026-12-01 |
 | `nlohmann_json` | 3.12.0 | MIT | JSON parsing and building; pinned now, used from the first parser | [GitHub release asset](https://github.com/nlohmann/json/releases/tag/v3.12.0) |
 
 ## Python

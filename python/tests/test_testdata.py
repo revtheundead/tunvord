@@ -22,7 +22,12 @@ def test_the_committed_fixtures_match_a_fresh_generation(tmp_path):
 
 
 def test_every_fixture_is_listed():
-    assert {p.name for p in FIXTURES.glob("*.gguf")} == {*FILES, "tiny-qwen3-reference.gguf"}
+    assert {p.name for p in FIXTURES.glob("*.gguf")} == {
+        *FILES,
+        "tiny-qwen3-reference.gguf",
+        "tokenizer-tiny-cases.gguf",
+        "tokenizer-qwen3-cases.gguf",
+    }
 
 
 def test_the_tiny_weights_are_exact_in_bf16():
@@ -51,3 +56,14 @@ def test_the_tiny_vocabulary_is_unique_and_full():
 def test_the_tiny_reference_matches_its_manifest(name):
     manifest = json.loads((FIXTURES / "tiny-qwen3-reference.json").read_text())
     assert manifest["output_sha256"] == sha256_file(FIXTURES / name)
+
+
+@pytest.mark.parametrize("name", ["tokenizer-tiny-cases.gguf", "tokenizer-qwen3-cases.gguf"])
+def test_the_tokenizer_cases_hold_the_current_corpus(name):
+    import gguf
+
+    from tunvord.reference.tokenizer_cases import corpus
+
+    field = gguf.GGUFReader(str(FIXTURES / name)).fields["cases.text"]
+    texts = [bytes(field.parts[i]).decode("utf-8") for i in field.data]
+    assert texts == corpus(), f"{name} is stale: run python -m tunvord.reference.tokenizer_cases"

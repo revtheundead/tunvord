@@ -19,3 +19,15 @@ FetchContent_Declare(nlohmann_json
   URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
   URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
   EXCLUDE_FROM_ALL SYSTEM)
+
+# The tokenizer's pre-tokenizer regex (8-bit, Unicode, JIT off).
+FetchContent_Declare(pcre2
+  URL https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.gz
+  URL_HASH SHA256=929f0b20e62879252a15886b06c89f1edef61a363cbd5826fb041080a5e557ae
+  EXCLUDE_FROM_ALL SYSTEM)
+
+# NFC normalisation before tokenizing.
+FetchContent_Declare(utf8proc
+  URL https://github.com/JuliaStrings/utf8proc/releases/download/v2.12.0/utf8proc-2.12.0.tar.gz
+  URL_HASH SHA256=a393fbef160835fb315bc3e91ba8d86f7a73a7cec9e6198b6c60b848b498bfeb
+  EXCLUDE_FROM_ALL SYSTEM)
