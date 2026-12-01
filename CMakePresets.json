@@ -40,6 +40,15 @@
       }
     },
     {
+      "name": "clang-tsan",
+      "displayName": "Test lane: pinned LLVM Clang with ThreadSanitizer",
+      "inherits": "clang-debug",
+      "cacheVariables": {
+        "TUNVORD_SANITIZE": "thread",
+        "TUNVORD_BUILD_BENCH": "OFF"
+      }
+    },
+    {
       "name": "gcc-release",
       "displayName": "GCC 14, optimised, for correctness runs on real models",
       "inherits": "gcc-debug",
@@ -53,6 +62,7 @@
     { "name": "gcc-debug", "configurePreset": "gcc-debug" },
     { "name": "clang-debug", "configurePreset": "clang-debug" },
     { "name": "clang-asan", "configurePreset": "clang-asan" },
+    { "name": "clang-tsan", "configurePreset": "clang-tsan" },
     { "name": "gcc-release", "configurePreset": "gcc-release" }
   ],
   "testPresets": [
@@ -64,6 +74,14 @@
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error" },
       "environment": { "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1" }
+    },
+    {
+      "name": "clang-tsan",
+      "configurePreset": "clang-tsan",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" },
+      "filter": { "exclude": { "name": "^Gguf\\.EveryTruncationIsAnErrorNotACrash$" } },
+      "environment": { "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1" }
     }
   ],
   "workflowPresets": [
@@ -89,6 +107,14 @@
         { "type": "configure", "name": "clang-asan" },
         { "type": "build", "name": "clang-asan" },
         { "type": "test", "name": "clang-asan" }
+      ]
+    },
+    {
+      "name": "clang-tsan",
+      "steps": [
+        { "type": "configure", "name": "clang-tsan" },
+        { "type": "build", "name": "clang-tsan" },
+        { "type": "test", "name": "clang-tsan" }
       ]
     }
   ]

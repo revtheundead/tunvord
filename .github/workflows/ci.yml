@@ -110,6 +110,54 @@ jobs:
       - name: Configure, build and test
         run: .cache/toolchain/cmake/bin/cmake --workflow --preset ${{ matrix.preset }}
 
+  # ThreadSanitizer, on pushes to main and on pull requests that touch threaded code.
+  tsan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Does this change touch threaded code?
+        id: touched
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -qE '^(src/(kernels/(thread_pool|include/tunvord/kernels/thread_pool)|model|runtime|server|observe)|tests/unit/(kernels/thread_pool|model|runtime|server)|cmake/|CMakeLists.txt|CMakePresets.json|\.github/workflows/ci.yml)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.touched.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - name: LLVM cache key
+        if: steps.touched.outputs.run == 'true'
+        id: llvm
+        run: echo "key=llvm-${{ runner.os }}-${{ runner.arch }}-$(python3 scripts/toolchain.py cache-key llvm)" >> "$GITHUB_OUTPUT"
+      - if: steps.touched.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/toolchain/llvm
+            .cache/toolchain/llvm.stamp
+          key: ${{ steps.llvm.outputs.key }}
+      - name: Pinned tools
+        if: steps.touched.outputs.run == 'true'
+        run: |
+          python3 scripts/toolchain.py fetch cmake ninja llvm
+          rm -f .cache/downloads/LLVM-*
+      - name: Configure, build and test
+        if: steps.touched.outputs.run == 'true'
+        # TSan needs a narrower address-space randomisation than the runner's kernel default.
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          .cache/toolchain/cmake/bin/cmake --workflow --preset clang-tsan
+
   arm:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -147,7 +195,7 @@ jobs:
 
   ci-summary:
     if: always()
-    needs: [lint, python, build, arm, toolchains]
+    needs: [lint, python, build, tsan, arm, toolchains]
     runs-on: ubuntu-24.04
     steps:
       - name: Every required job passed
