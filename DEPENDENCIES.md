@@ -71,6 +71,7 @@ Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), the m
 | `clang-format` | 22.1.8 | Apache-2.0 WITH LLVM-exception | C++ format, matching the LLVM major |
 | `clang-tidy` | 22.1.8 | Apache-2.0 WITH LLVM-exception | C++ lint, matching the LLVM major |
 | `sentencepiece` | 0.2.3 | Apache-2.0 | `convert` extra: llama.cpp's converter imports it before falling back to Qwen's BPE vocabulary. [PyPI](https://pypi.org/project/sentencepiece/0.2.3/), checked 2026-12-01 |
+| `modal` | 1.7.0 | Apache-2.0 | dev group: the client for jobs run on Modal (the full correctness check). [PyPI](https://pypi.org/project/modal/1.7.0/), licence from the modal-labs/modal-client repository, checked 2026-12-01 |
 | `gguf` | 0.19.0 | MIT | dev group: writes the test fixtures (the tiny model and the kernel blocks) and dequantises their blocks independently of the engine. [PyPI](https://pypi.org/project/gguf/0.19.0/), checked 2026-12-01 |
 
 ## Models
@@ -80,6 +81,14 @@ Pinned in `models.toml` by revision, size and SHA-256.
 | Name | Revision | Licence | Job |
 |---|---|---|---|
 | `Qwen/Qwen3-0.6B` | `c1899de289a04d12100db370d81485cdf75e47ca` | Apache-2.0 | reference data for the correctness tests |
+
+## Data
+
+Pinned in `models.toml` by size and SHA-256, downloaded when needed and never committed.
+
+| Name | Licence | Job |
+|---|---|---|
+| Project Gutenberg 1342, 2229, 17489, 2000 and 23962 (Pride and Prejudice, Faust, Les Misérables I, Don Quijote, Journey to the West) | public domain in the United States; Project Gutenberg's licence covers its trademark and headers, which are stripped | the correctness text set: 128-token windows teacher-forced through the engine and transformers |
 
 ## CI actions
 

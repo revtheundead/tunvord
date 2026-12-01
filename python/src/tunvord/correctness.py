@@ -49,6 +49,78 @@ class Report:
     def passed(self) -> bool:
         return not self.top1_misses and self.max_logit_diff <= MAX_LOGIT_DIFF and self.min_cosine >= MIN_COSINE
 
+    def merge(self, other: Report) -> None:
+        """Adds another report's positions, as when shards of one run are combined."""
+        self.positions += other.positions
+        self.near_ties += other.near_ties
+        self.top1_misses.extend(other.top1_misses)
+        self.near_tie_flips += other.near_tie_flips
+        self.max_logit_diff = max(self.max_logit_diff, other.max_logit_diff)
+        if other.min_cosine < self.min_cosine:
+            self.min_cosine, self.min_cosine_at = other.min_cosine, other.min_cosine_at
+
+
+@dataclass(frozen=True)
+class FinalNorm:
+    """The model's final RMSNorm, which transformers applies to its last hidden state."""
+
+    weight: npt.NDArray[np.float32]
+    eps: float
+
+    @staticmethod
+    def read(model: Path) -> FinalNorm:
+        reader = gguf.GGUFReader(str(model))
+        arch = str(bytes(reader.fields["general.architecture"].parts[-1]), "utf-8")
+        eps = float(reader.fields[f"{arch}.attention.layer_norm_rms_epsilon"].parts[-1][0])
+        norm = next(t for t in reader.tensors if t.name == "output_norm.weight")
+        return FinalNorm(np.asarray(norm.data, dtype=np.float32), eps)
+
+
+def compare_sequence(
+    report: Report,
+    label: str,
+    logits_ref: npt.NDArray[np.float32],
+    hidden_ref: npt.NDArray[np.float32],
+    logits: npt.NDArray[np.float32],
+    residuals: npt.NDArray[np.float32],
+    norm: FinalNorm,
+) -> None:
+    """Adds one sequence to the report: logits [position, vocab] against the reference's, and the
+    residual after each layer [layer, position, hidden] against hidden[layer + 1]."""
+    n = logits_ref.shape[0]
+    top2 = np.sort(logits_ref, axis=-1)[:, -2:]
+    margins = top2[:, 1] - top2[:, 0]
+    agree = np.argmax(logits, axis=-1) == np.argmax(logits_ref, axis=-1)
+    for p in range(n):
+        report.positions += 1
+        if margins[p] < NEAR_TIE:
+            report.near_ties += 1
+            report.near_tie_flips += int(not agree[p])
+        elif not agree[p]:
+            report.top1_misses.append(f"{label} position {p} (margin {margins[p]:.4g})")
+    report.max_logit_diff = max(report.max_logit_diff, float(np.max(np.abs(logits - logits_ref))))
+    layers = residuals.shape[0]
+    # hidden[l + 1] is the residual after layer l, except the last, which comes after the final norm.
+    for layer in range(layers):
+        mine = residuals[layer]
+        if layer == layers - 1:
+            mine = _final_norm(mine, norm.weight, norm.eps)
+        cos = _cosines(mine, hidden_ref[layer + 1])
+        worst = int(np.argmin(cos))
+        if cos[worst] < report.min_cosine:
+            report.min_cosine = float(cos[worst])
+            report.min_cosine_at = f"{label} layer {layer} position {worst}"
+
+
+def read_engine_output(
+    path: Path, n: int, vocab: int, layers: int, hidden: int
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float32]]:
+    """One sequence's logits and residuals from teacher_forced's raw float32 output."""
+    out = np.fromfile(path, dtype=np.float32)
+    if out.size != n * vocab + layers * n * hidden:
+        raise SystemExit(f"{path} holds {out.size} floats, expected {n * vocab + layers * n * hidden}")
+    return out[: n * vocab].reshape(n, vocab), out[n * vocab :].reshape(layers, n, hidden)
+
 
 def load_file(path: str) -> dict[str, npt.NDArray[Any]]:
     # safetensors' signature is only partly typed, so it is called through Any at this boundary.
@@ -60,18 +132,22 @@ def sequences(reference: dict[str, npt.NDArray[np.generic]]) -> int:
     return sum(1 for k in reference if k.startswith("tokens."))
 
 
-def write_tokens(reference_dir: Path, out: Path) -> None:
-    """The reference's token ids as an F32 GGUF the C++ tool reads."""
-    ref = load_file(str(reference_dir / "reference.safetensors"))
-    n = sequences(ref)
+def write_token_file(out: Path, token_sequences: list[npt.NDArray[np.int64]]) -> None:
+    """Token sequences as the F32 GGUF the C++ tool reads (ids are exact in float below 2^24)."""
     w = gguf.GGUFWriter(str(out), "reference")
-    w.add_uint32("reference.sequences", n)
-    for i in range(n):
-        w.add_tensor(f"tokens.{i}", ref[f"tokens.{i}"].astype(np.float32))
+    w.add_uint32("reference.sequences", len(token_sequences))
+    for i, ids in enumerate(token_sequences):
+        w.add_tensor(f"tokens.{i}", ids.astype(np.float32))
     w.write_header_to_file()
     w.write_kv_data_to_file()
     w.write_tensors_to_file()
     w.close()
+
+
+def write_tokens(reference_dir: Path, out: Path) -> None:
+    """The reference's token ids as an F32 GGUF the C++ tool reads."""
+    ref = load_file(str(reference_dir / "reference.safetensors"))
+    write_token_file(out, [ref[f"tokens.{i}"] for i in range(sequences(ref))])
 
 
 def _final_norm(x: F32, weight: F32, eps: float) -> F32:
@@ -86,12 +162,7 @@ def _cosines(a: F32, b: F32) -> npt.NDArray[np.float64]:
 
 def compare(reference_dir: Path, model: Path, engine: Path) -> Report:
     ref = load_file(str(reference_dir / "reference.safetensors"))
-    reader = gguf.GGUFReader(str(model))
-    arch = str(bytes(reader.fields["general.architecture"].parts[-1]), "utf-8")
-    eps = float(reader.fields[f"{arch}.attention.layer_norm_rms_epsilon"].parts[-1][0])
-    norm = next(t for t in reader.tensors if t.name == "output_norm.weight")
-    norm_weight = np.asarray(norm.data, dtype=np.float32)
-
+    norm = FinalNorm.read(model)
     out = np.fromfile(engine, dtype=np.float32)
     offset = 0
     report = Report()
@@ -104,29 +175,7 @@ def compare(reference_dir: Path, model: Path, engine: Path) -> Report:
         offset += n * vocab
         residuals = out[offset : offset + layers * n * hidden].reshape(layers, n, hidden)
         offset += layers * n * hidden
-
-        top2 = np.sort(logits_ref, axis=-1)[:, -2:]
-        margins = top2[:, 1] - top2[:, 0]
-        agree = np.argmax(logits, axis=-1) == np.argmax(logits_ref, axis=-1)
-        for p in range(n):
-            report.positions += 1
-            if margins[p] < NEAR_TIE:
-                report.near_ties += 1
-                report.near_tie_flips += int(not agree[p])
-            elif not agree[p]:
-                report.top1_misses.append(f"sequence {i} position {p} (margin {margins[p]:.4g})")
-        report.max_logit_diff = max(report.max_logit_diff, float(np.max(np.abs(logits - logits_ref))))
-
-        # hidden[l + 1] is the residual after layer l, except the last, which comes after the final norm.
-        for layer in range(layers):
-            mine = residuals[layer]
-            if layer == layers - 1:
-                mine = _final_norm(mine, norm_weight, eps)
-            cos = _cosines(mine, hidden_ref[layer + 1])
-            worst = int(np.argmin(cos))
-            if cos[worst] < report.min_cosine:
-                report.min_cosine = float(cos[worst])
-                report.min_cosine_at = f"sequence {i} layer {layer} position {worst}"
+        compare_sequence(report, f"sequence {i}", logits_ref, hidden_ref, logits, residuals, norm)
     if offset != out.size:
         raise SystemExit(f"{engine} holds {out.size} floats, the reference needs {offset}")
     return report
