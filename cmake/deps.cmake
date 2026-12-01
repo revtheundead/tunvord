@@ -31,3 +31,12 @@ FetchContent_Declare(utf8proc
   URL https://github.com/JuliaStrings/utf8proc/releases/download/v2.12.0/utf8proc-2.12.0.tar.gz
   URL_HASH SHA256=a393fbef160835fb315bc3e91ba8d86f7a73a7cec9e6198b6c60b848b498bfeb
   EXCLUDE_FROM_ALL SYSTEM)
+
+# The HTTP server (header-only), for the OpenAI API. TLS is off until `pull` pins Mbed TLS.
+# Its own CMake project is skipped (SOURCE_SUBDIR has no CMakeLists.txt): it would link OpenSSL,
+# zlib, Brotli or zstd whenever the build machine happens to have them.
+FetchContent_Declare(httplib
+  URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.69.0.tar.gz
+  URL_HASH SHA256=b3c60c5bc4c86dfa5b84281229d31c5ac975bc1b99707104fa912f9982e342f1
+  SOURCE_SUBDIR header-only
+  EXCLUDE_FROM_ALL SYSTEM)
