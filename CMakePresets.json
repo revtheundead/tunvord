@@ -38,12 +38,22 @@
         "TUNVORD_SANITIZE": "address;undefined",
         "TUNVORD_BUILD_BENCH": "OFF"
       }
+    },
+    {
+      "name": "gcc-release",
+      "displayName": "GCC 14, optimised, for correctness runs on real models",
+      "inherits": "gcc-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TUNVORD_BUILD_BENCH": "OFF"
+      }
     }
   ],
   "buildPresets": [
     { "name": "gcc-debug", "configurePreset": "gcc-debug" },
     { "name": "clang-debug", "configurePreset": "clang-debug" },
-    { "name": "clang-asan", "configurePreset": "clang-asan" }
+    { "name": "clang-asan", "configurePreset": "clang-asan" },
+    { "name": "gcc-release", "configurePreset": "gcc-release" }
   ],
   "testPresets": [
     { "name": "gcc-debug", "configurePreset": "gcc-debug", "output": { "outputOnFailure": true }, "execution": { "noTestsAction": "error" } },

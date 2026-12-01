@@ -4,8 +4,10 @@
     uv run --extra reference python -m tunvord.reference --model tiny
 
 Downloads the pinned files with huggingface_hub, checks each against models.toml, runs
-transformers in float32 on the bf16 weights, and writes reference.safetensors (one token and
-one logits tensor per prompt) and manifest.json to the output folder.
+transformers in float32 on the bf16 weights, and writes reference.safetensors and
+manifest.json to the output folder. Per prompt it holds `tokens.<i>`, `logits.<i>` and
+`hidden.<i>`, the hidden states transformers returns: the embeddings, the residual stream
+after each layer but the last, and the last layer's output after the final norm.
 
 `--model tiny` builds the tiny test model (tunvord.testdata) in transformers instead, from the
 same weights the fixtures hold, and writes its reference to tests/fixtures/, where it is
@@ -56,9 +58,10 @@ def run(models_toml: Path, key: str, out: Path, cache: Path, threads: int) -> Pa
     with torch.inference_mode():
         for i, prompt in enumerate(prompts):
             ids = tokenizer(prompt, add_special_tokens=False, return_tensors="pt")["input_ids"]
-            logits = model(input_ids=ids).logits[0].to(torch.float32).contiguous()
+            result = model(input_ids=ids, output_hidden_states=True)
             tensors[f"tokens.{i}"] = ids[0].to(torch.int64).contiguous()
-            tensors[f"logits.{i}"] = logits
+            tensors[f"logits.{i}"] = result.logits[0].to(torch.float32).contiguous()
+            tensors[f"hidden.{i}"] = torch.stack([h[0] for h in result.hidden_states]).to(torch.float32).contiguous()
 
     out.mkdir(parents=True, exist_ok=True)
     data = out / "reference.safetensors"

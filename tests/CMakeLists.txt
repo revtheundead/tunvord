@@ -24,3 +24,8 @@ add_test(NAME Cxx23.Features COMMAND cxx23_features_test)
 
 add_test(NAME Cli.Version COMMAND tunvord --version)
 set_tests_properties(Cli.Version PROPERTIES PASS_REGULAR_EXPRESSION "^tunvord ${PROJECT_VERSION}\n$")
+
+# The engine side of the correctness check against Hugging Face (python -m tunvord.correctness).
+add_executable(teacher_forced tools/teacher_forced.cpp)
+target_link_libraries(teacher_forced PRIVATE tunvord::model)
+tunvord_apply_warnings(teacher_forced)
