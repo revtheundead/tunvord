@@ -211,9 +211,10 @@ std::string python_float(double d) {
     if (digits.size() > 1) {
         out += "." + digits.substr(1);
     }
-    std::array<char, 8> exp{};
-    (void)std::snprintf(exp.data(), exp.size(), "e%c%02d", exponent < 0 ? '-' : '+', std::abs(exponent));
-    return out + exp.data();
+    // The exponent has a sign and at least two digits, as in Python: 1e-05, 1e+16, 1e+300.
+    const std::string digits_of_exponent = std::to_string(std::abs(exponent));
+    return out + (exponent < 0 ? "e-" : "e+") + (digits_of_exponent.size() < 2 ? "0" : "") +
+           digits_of_exponent;
 }
 
 namespace {
