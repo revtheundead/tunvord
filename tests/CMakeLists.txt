@@ -11,6 +11,8 @@ foreach(area kernels gguf tokenizer chat model observe intervene monitor runtime
   tunvord_apply_warnings(${area}_tests)
   gtest_discover_tests(${area}_tests DISCOVERY_MODE PRE_TEST)
 endforeach()
+# The kernel tests read their fixture through the GGUF reader.
+target_link_libraries(kernels_tests PRIVATE tunvord::gguf)
 
 # The C++23 feature test is plain C++ with its own main, so the Alpine and zig lanes can
 # compile it directly without CMake or GoogleTest.
