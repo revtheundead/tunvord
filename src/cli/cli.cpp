@@ -3,16 +3,25 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
+#include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "tunvord/cli/catalog.hpp"
+#include "tunvord/cli/pull.hpp"
+#include "tunvord/cli/sha256.hpp"
 #include "tunvord/runtime/cpu.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/runtime/memory.hpp"
@@ -23,11 +32,16 @@ namespace tunvord::cli {
 
 namespace {
 
+namespace fs = std::filesystem;
+
 constexpr std::string_view kServeHelp = R"(Usage: tunvord serve --model FILE.gguf [options]
 
 Serves the model over an OpenAI-compatible HTTP API.
 
-  --model FILE             the GGUF file to serve (required)
+  --model FILE|NAME        the GGUF file to serve, or the name of a pulled model (required)
+  --models-dir DIR         where pulled models are (default: see tunvord pull --help)
+  --verify                 check the model's SHA-256 against its pin before serving
+  --sha256 HEX             the hash --verify expects, for a model given as a file
   --alias NAME             the model's id in the API (default: the file's general.name)
   --host ADDR              listen address (default 127.0.0.1)
   --port N                 listen port (default 8080; 0 picks a free one)
@@ -58,10 +72,12 @@ int usage_error(const std::string& message) {
     return 2;
 }
 
-// Flags as --name value or --name=value; repeatable ones keep every value.
+// Flags as --name value or --name=value; repeatable ones keep every value. Arguments that don't
+// start with -- are positional.
 struct Flags {
     std::multimap<std::string, std::string> values;
     std::vector<std::string> switches;
+    std::vector<std::string> positional;
 
     [[nodiscard]] std::optional<std::string> get(const std::string& name) const {
         const auto [first, last] = values.equal_range(name);
@@ -74,6 +90,41 @@ struct Flags {
         return std::ranges::find(switches, name) != switches.end();
     }
 };
+
+// Parses `args` against the allowed switches and valued flags, or says what is wrong.
+std::expected<Flags, std::string> parse_flags(std::span<const std::string_view> args,
+                                              const std::vector<std::string>& switches,
+                                              const std::vector<std::string>& valued) {
+    Flags flags;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        std::string arg(args[i]);
+        if (!arg.starts_with("--")) {
+            flags.positional.push_back(arg);
+            continue;
+        }
+        std::string value;
+        bool inline_value = false;
+        if (const auto eq = arg.find('='); eq != std::string::npos) {
+            value = arg.substr(eq + 1);
+            arg = arg.substr(0, eq);
+            inline_value = true;
+        }
+        if (std::ranges::find(switches, arg) != switches.end() && !inline_value) {
+            flags.switches.push_back(arg);
+        } else if (std::ranges::find(valued, arg) != valued.end()) {
+            if (!inline_value) {
+                if (i + 1 >= args.size()) {
+                    return std::unexpected(arg + " needs a value");
+                }
+                value = std::string(args[++i]);
+            }
+            flags.values.emplace(arg, value);
+        } else {
+            return std::unexpected("unknown option " + arg);
+        }
+    }
+    return flags;
+}
 
 std::optional<std::size_t> to_size(const std::string& s) {
     std::size_t used = 0;
@@ -95,7 +146,7 @@ std::string trim(std::string_view s) {
 }
 
 int serve(std::span<const std::string_view> args) {
-    static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help"};
+    static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help", "--verify"};
     static const std::vector<std::string> kValued = {"--model",
                                                      "--alias",
                                                      "--host",
@@ -115,39 +166,44 @@ int serve(std::span<const std::string_view> args) {
                                                      "--log-format",
                                                      "--log-level",
                                                      "--threads",
-                                                     "--spin"};
-    Flags flags;
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        std::string arg(args[i]);
-        std::string value;
-        bool inline_value = false;
-        if (const auto eq = arg.find('='); eq != std::string::npos) {
-            value = arg.substr(eq + 1);
-            arg = arg.substr(0, eq);
-            inline_value = true;
-        }
-        if (std::ranges::find(kSwitches, arg) != kSwitches.end() && !inline_value) {
-            flags.switches.push_back(arg);
-        } else if (std::ranges::find(kValued, arg) != kValued.end()) {
-            if (!inline_value) {
-                if (i + 1 >= args.size()) {
-                    return usage_error(arg + " needs a value");
-                }
-                value = std::string(args[++i]);
-            }
-            flags.values.emplace(arg, value);
-        } else {
-            return usage_error("unknown option " + arg);
-        }
+                                                     "--spin",
+                                                     "--models-dir",
+                                                     "--sha256"};
+    auto parsed = parse_flags(args, kSwitches, kValued);
+    if (!parsed) {
+        return usage_error(parsed.error());
+    }
+    const Flags& flags = *parsed;
+    if (!flags.positional.empty()) {
+        return usage_error("unexpected argument " + flags.positional.front());
     }
     if (flags.has("--help")) {
         (void)std::fwrite(kServeHelp.data(), 1, kServeHelp.size(), stdout);
         return 0;
     }
 
-    const auto model_path = flags.get("--model");
-    if (!model_path) {
+    const auto model_arg = flags.get("--model");
+    if (!model_arg) {
         return usage_error("--model is required");
+    }
+    // A file path, or the name of a model `tunvord pull` fetched.
+    const fs::path models = flags.get("--models-dir").value_or(models_dir().string());
+    std::string model_file = *model_arg;
+    const CatalogEntry* pinned = nullptr;
+    if (!fs::exists(model_file)) {
+        pinned = find_model(*model_arg);
+        if (pinned == nullptr) {
+            return usage_error(*model_arg +
+                               " is neither a file nor a model name (tunvord models lists them)");
+        }
+        model_file = model_path(models, *pinned).string();
+        if (!fs::exists(model_file)) {
+            return usage_error(*model_arg + " isn't downloaded yet: run tunvord pull " + *model_arg);
+        }
+    }
+    const auto expected_sha = flags.get("--sha256");
+    if (flags.has("--verify") && pinned == nullptr && !expected_sha) {
+        return usage_error("--verify checks a model name against its pin; for a file, also give --sha256");
     }
     runtime::EngineOptions eo;
     server::ServerOptions so;
@@ -276,6 +332,27 @@ int serve(std::span<const std::string_view> args) {
     }
     server::Logger log(level, format);
 
+    if (flags.has("--verify")) {
+        // Hashing takes a while on a slow board (the Pi 3 has no SHA instructions), so the log
+        // says it started and how long it took.
+        const std::string want = pinned != nullptr ? std::string(pinned->sha256) : expected_sha.value_or("");
+        log.log(server::LogLevel::info, "verify.start", {{"file", model_file}});
+        const auto start = std::chrono::steady_clock::now();
+        auto digest = sha256_file(model_file);
+        const auto ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start)
+                .count();
+        if (!digest || *digest != want) {
+            log.log(server::LogLevel::error, "verify.failed",
+                    {{"file", model_file},
+                     {"sha256", digest ? *digest : digest.error().message},
+                     {"pinned", want},
+                     {"ms", ms}});
+            return 1;
+        }
+        log.log(server::LogLevel::info, "verify.ok", {{"file", model_file}, {"ms", ms}});
+    }
+
     // SIGINT and SIGTERM are blocked in every thread and taken by one waiting thread, which runs
     // the drain. Blocking them before any thread starts makes every later thread inherit the mask.
     sigset_t signals;
@@ -295,7 +372,7 @@ int serve(std::span<const std::string_view> args) {
     if (flags.get("--kv-tokens")) {
         ask.kv_tokens = eo.kv_tokens;
     }
-    auto needs = runtime::model_needs(*model_path, eo.kv_type == model::KvType::f32 ? 4 : 2);
+    auto needs = runtime::model_needs(model_file, eo.kv_type == model::KvType::f32 ? 4 : 2);
     if (!needs) {
         log.log(server::LogLevel::error, "model.load_failed", {{"error", needs.error().message}});
         return 1;
@@ -319,7 +396,7 @@ int serve(std::span<const std::string_view> args) {
              {"why", plan->reason}});
 
     const auto load_start = std::chrono::steady_clock::now();
-    auto engine = runtime::Engine::open(*model_path, eo);
+    auto engine = runtime::Engine::open(model_file, eo);
     if (!engine) {
         log.log(server::LogLevel::error, "model.load_failed", {{"error", engine.error().message}});
         return 1;
@@ -374,15 +451,182 @@ int serve(std::span<const std::string_view> args) {
 
 }  // namespace
 
+constexpr std::string_view kPullHelp = R"(Usage: tunvord pull NAME [--models-dir DIR] [--ca-file FILE]
+
+Downloads a model over HTTPS and checks its size and SHA-256 against the pin built into
+tunvord. An interrupted download resumes. tunvord models lists the names.
+
+  --models-dir DIR   where models go (default: $TUNVORD_MODELS, else $XDG_CACHE_HOME/tunvord/models,
+                     else ~/.cache/tunvord/models)
+  --ca-file FILE     trust this CA bundle instead of the system's (also SSL_CERT_FILE)
+)";
+
+constexpr std::string_view kVerifyHelp =
+    R"(Usage: tunvord verify NAME|FILE... [--models-dir DIR] [--sha256 HEX]
+
+Hashes each model and compares it with its pin: a name is a pulled model; a file is compared
+with --sha256 if given, otherwise with any pinned model of the same size, and its hash printed.
+Exits 1 if any doesn't match.
+)";
+
+// Progress on one line when stderr is a terminal, every 10% otherwise.
+std::function<void(std::uint64_t, std::uint64_t)> progress_printer(const std::string& label) {
+    const bool tty = isatty(STDERR_FILENO) != 0;
+    auto last_tenth = std::make_shared<std::uint64_t>(~std::uint64_t{0});
+    auto last_print = std::make_shared<std::chrono::steady_clock::time_point>();
+    return [=, label = label](std::uint64_t done, std::uint64_t total) {
+        const auto now = std::chrono::steady_clock::now();
+        const std::uint64_t tenth = total == 0 ? 0 : done * 10 / total;
+        if (tty ? (now - *last_print > std::chrono::milliseconds(250) || done == total)
+                : tenth != *last_tenth) {
+            *last_print = now;
+            *last_tenth = tenth;
+            (void)std::fprintf(stderr, "%s%s %llu of %llu MiB (%llu%%)%s", tty ? "\r" : "", label.c_str(),
+                               static_cast<unsigned long long>(done >> 20U),
+                               static_cast<unsigned long long>(total >> 20U),
+                               static_cast<unsigned long long>(total == 0 ? 100 : done * 100 / total),
+                               tty && done != total ? "" : "\n");
+        }
+    };
+}
+
+int models_command(std::span<const std::string_view> args) {
+    auto parsed = parse_flags(args, {}, {"--models-dir"});
+    if (!parsed || !parsed->positional.empty()) {
+        return usage_error(parsed ? "unexpected argument " + parsed->positional.front() : parsed.error());
+    }
+    const fs::path dir = parsed->get("--models-dir").value_or(models_dir().string());
+    (void)std::printf("Models tunvord can pull (into %s):\n", dir.c_str());
+    for (const auto& m : catalog()) {
+        const bool have = fs::exists(model_path(dir, m));
+        (void)std::printf("  %-18s %6llu MiB  %s  %.*s/%.*s%s\n", std::string(m.name).c_str(),
+                          static_cast<unsigned long long>(m.size >> 20U), std::string(m.licence).c_str(),
+                          static_cast<int>(m.repo.size()), m.repo.data(), static_cast<int>(m.file.size()),
+                          m.file.data(), have ? "  (downloaded)" : "");
+    }
+    return 0;
+}
+
+int pull_command(std::span<const std::string_view> args) {
+    auto parsed = parse_flags(args, {"--help"}, {"--models-dir", "--ca-file"});
+    if (!parsed) {
+        return usage_error(parsed.error());
+    }
+    if (parsed->has("--help")) {
+        (void)std::fwrite(kPullHelp.data(), 1, kPullHelp.size(), stdout);
+        return 0;
+    }
+    if (parsed->positional.size() != 1) {
+        return usage_error("pull takes one model name (tunvord models lists them)");
+    }
+    const CatalogEntry* entry = find_model(parsed->positional.front());
+    if (entry == nullptr) {
+        return usage_error(parsed->positional.front() +
+                           " isn't a model tunvord can pull (tunvord models lists them)");
+    }
+    PullOptions options;
+    options.dir = parsed->get("--models-dir").value_or(models_dir().string());
+    options.ca_file = parsed->get("--ca-file").value_or("");
+    if (const char* env = std::getenv("SSL_CERT_FILE"); options.ca_file.empty() && env != nullptr) {
+        options.ca_file = env;
+    }
+    options.progress = progress_printer(std::string(entry->name));
+    auto path = pull(*entry, options);
+    if (!path) {
+        (void)std::fprintf(stderr, "tunvord: %s\n", path.error().message.c_str());
+        return 1;
+    }
+    (void)std::printf("%s: checked, at %s\n", std::string(entry->name).c_str(), path->c_str());
+    return 0;
+}
+
+int verify_command(std::span<const std::string_view> args) {
+    auto parsed = parse_flags(args, {"--help"}, {"--models-dir", "--sha256"});
+    if (!parsed) {
+        return usage_error(parsed.error());
+    }
+    if (parsed->has("--help")) {
+        (void)std::fwrite(kVerifyHelp.data(), 1, kVerifyHelp.size(), stdout);
+        return 0;
+    }
+    if (parsed->positional.empty()) {
+        return usage_error("verify takes model names or files");
+    }
+    const fs::path dir = parsed->get("--models-dir").value_or(models_dir().string());
+    const auto expected = parsed->get("--sha256");
+    int status = 0;
+    for (const auto& arg : parsed->positional) {
+        fs::path file = arg;
+        const CatalogEntry* entry = nullptr;
+        if (!fs::exists(file)) {
+            entry = find_model(arg);
+            if (entry == nullptr) {
+                (void)std::fprintf(stderr, "tunvord: %s is neither a file nor a model name\n", arg.c_str());
+                status = 1;
+                continue;
+            }
+            file = model_path(dir, *entry);
+        }
+        const auto start = std::chrono::steady_clock::now();
+        auto digest = sha256_file(file);
+        const double seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (!digest) {
+            (void)std::fprintf(stderr, "tunvord: %s\n", digest.error().message.c_str());
+            status = 1;
+            continue;
+        }
+        const auto size = fs::file_size(file);
+        if (entry == nullptr && !expected) {
+            for (const auto& m : catalog()) {
+                if (m.size == size && m.sha256 == *digest) {
+                    entry = &m;
+                }
+            }
+        }
+        const double mib_s = static_cast<double>(size) / (1024.0 * 1024.0) / std::max(seconds, 1e-9);
+        const bool has_pin = expected.has_value() || entry != nullptr;
+        const bool ok = expected ? *digest == *expected : entry != nullptr && *digest == entry->sha256;
+        std::string verdict = "has no pin to compare with";
+        if (has_pin) {
+            verdict = std::string(ok ? "matches " : "DOES NOT MATCH ") +
+                      (expected ? "the given hash" : std::string(entry->name) + "'s pin");
+        }
+        (void)std::printf("%s  %s  %s (%.1f s, %.0f MiB/s)\n", digest->c_str(), file.c_str(), verdict.c_str(),
+                          seconds, mib_s);
+        if (has_pin && !ok) {
+            status = 1;
+        }
+    }
+    return status;
+}
+
 int run(std::span<const std::string_view> args) {
     if (args.size() == 1 && args[0] == "--version") {
         const int written = std::printf("tunvord %.*s\n", static_cast<int>(version.size()), version.data());
         return written < 0 ? 1 : 0;
     }
-    if (!args.empty() && args[0] == "serve") {
-        return serve(args.subspan(1));
+    if (!args.empty()) {
+        if (args[0] == "serve") {
+            return serve(args.subspan(1));
+        }
+        if (args[0] == "pull") {
+            return pull_command(args.subspan(1));
+        }
+        if (args[0] == "verify") {
+            return verify_command(args.subspan(1));
+        }
+        if (args[0] == "models") {
+            return models_command(args.subspan(1));
+        }
     }
-    (void)std::fputs("Usage: tunvord serve --model FILE.gguf [options]\n       tunvord --version\n", stderr);
+    (void)std::fputs(
+        "Usage: tunvord serve --model FILE|NAME [options]\n"
+        "       tunvord pull NAME\n"
+        "       tunvord verify NAME|FILE...\n"
+        "       tunvord models\n"
+        "       tunvord --version\n",
+        stderr);
     return 2;
 }
 

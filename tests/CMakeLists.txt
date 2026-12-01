@@ -21,6 +21,8 @@ target_link_libraries(tokenizer_tests PRIVATE tunvord::model)
 target_link_libraries(model_tests PRIVATE tunvord::gguf)
 # The server tests talk to a real listener through cpp-httplib's client.
 target_link_libraries(server_tests PRIVATE tunvord_httplib)
+# The pull tests run a local HTTP server standing in for Hugging Face.
+target_link_libraries(cli_tests PRIVATE tunvord_httplib)
 
 # The C++23 feature test is plain C++ with its own main, so the Alpine and zig lanes can
 # compile it directly without CMake or GoogleTest.

@@ -1,0 +1,29 @@
+#include "tunvord/cli/catalog.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace tunvord::cli {
+
+namespace {
+
+// Keep in step with [pull.*] in models.toml (python/tests/test_catalog.py checks it).
+constexpr std::array kCatalog = {
+    CatalogEntry{"qwen3-0_6b-q8_0", "Qwen/Qwen3-0.6B-GGUF", "23749fefcc72300e3a2ad315e1317431b06b590a",
+                 "Qwen3-0.6B-Q8_0.gguf", 639446688,
+                 "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031", "Apache-2.0"},
+    CatalogEntry{"qwen3-1_7b-q8_0", "Qwen/Qwen3-1.7B-GGUF", "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
+                 "Qwen3-1.7B-Q8_0.gguf", 1834426016,
+                 "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a", "Apache-2.0"},
+};
+
+}  // namespace
+
+std::span<const CatalogEntry> catalog() noexcept { return kCatalog; }
+
+const CatalogEntry* find_model(std::string_view name) noexcept {
+    const auto* it = std::ranges::find(kCatalog, name, &CatalogEntry::name);
+    return it == kCatalog.end() ? nullptr : &*it;
+}
+
+}  // namespace tunvord::cli
