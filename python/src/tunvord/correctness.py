@@ -17,6 +17,7 @@ the same weights:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import importlib
 import json
 import sys
@@ -181,6 +182,47 @@ def compare(reference_dir: Path, model: Path, engine: Path) -> Report:
     return report
 
 
+def merge_parts(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """One run's summary from the summaries of its parts (remote/correctness.py, --part k --of n).
+
+    The parts must be the same run: one model, bars commit, seed, engine and split, with every
+    part present once. Positions and counts add up, the worst logit difference and cosine are
+    the worst of the parts, and costs and times add.
+    """
+    if not parts:
+        raise ValueError("no parts to merge")
+    first = parts[0]
+    for key in ("model", "bars_commit", "seed", "engine_commit", "engine_sha256", "of", "windows_total"):
+        values = {json.dumps(p.get(key)) for p in parts}
+        if len(values) != 1:
+            raise ValueError(f"the parts differ in {key}: {sorted(values)}")
+    of = int(first["of"])
+    if sorted(int(p["part"]) for p in parts) != list(range(1, of + 1)):
+        raise ValueError(f"expected parts 1 to {of} once each, got {sorted(int(p['part']) for p in parts)}")
+    if sum(int(p["windows"]) for p in parts) != int(first["windows_total"]):
+        raise ValueError("the parts' windows don't add up to the whole text set")
+    fields = {f.name for f in dataclasses.fields(Report)}
+    report = Report()
+    for p in parts:
+        report.merge(Report(**{k: v for k, v in p.items() if k in fields}))
+    merged: dict[str, Any] = {**asdict(report), "passed": report.passed}
+    for key in ("model", "bars_commit", "seed", "engine_commit", "engine_sha256", "versions"):
+        merged[key] = first.get(key)
+    merged["windows"] = int(first["windows_total"])
+    merged["parts"] = [
+        {
+            "part": p["part"],
+            "of": of,
+            "windows": p["windows"],
+            "passed": p["passed"],
+            "modal": p.get("modal", {}),
+        }
+        for p in sorted(parts, key=lambda p: int(p["part"]))
+    ]
+    merged["estimated_cost_usd"] = round(sum(float(p.get("modal", {}).get("estimated_cost_usd", 0)) for p in parts), 2)
+    return merged
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tunvord.correctness", description=(__doc__ or "").split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -192,7 +234,16 @@ def main(argv: list[str] | None = None) -> int:
     cmp.add_argument("--model", type=Path, required=True)
     cmp.add_argument("--engine", type=Path, required=True)
     cmp.add_argument("--json", type=Path, help="also write the report here")
+    mrg = sub.add_parser("merge", help="merge the parts of a run split across days")
+    mrg.add_argument("parts", type=Path, nargs="+")
+    mrg.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == "merge":
+        merged = merge_parts([json.loads(p.read_text(encoding="utf-8")) for p in args.parts])
+        text = json.dumps(merged, indent=2)
+        args.out.write_text(text + "\n", encoding="utf-8")
+        print(text)
+        return 0 if merged["passed"] else 1
     if args.command == "tokens":
         write_tokens(args.reference, args.out)
         return 0

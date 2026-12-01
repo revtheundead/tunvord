@@ -1,25 +1,28 @@
 """The full correctness check on Modal CPUs: the engine's F32 compute on BF16 weights against
 transformers' fp32 on the same weights, over the 200 x 128-token text set.
 
-Upload the inputs once (they stay on the volume between runs):
+Upload a model's inputs once (they stay on the volume between runs):
 
     uv run --no-sync modal run python/src/tunvord/remote/correctness.py::upload \\
-        --engine build/gcc-release/tests/teacher_forced
+        --model qwen3-1_7b --engine build/gcc-release/tests/teacher_forced
 
 Check what is on the volume without uploading:
 
-    uv run --no-sync modal run python/src/tunvord/remote/correctness.py::verify_inputs --engine-sha256 <sha256>
+    uv run --no-sync modal run python/src/tunvord/remote/correctness.py::verify_inputs \\
+        --model qwen3-1_7b --engine-sha256 <sha256>
 
-Run the check, seeded from the commit that fixed its bars:
+Run the check, seeded from the commit that fixed its bars. `--part k --of n` runs every n-th
+window from window k - 1, so a run can be split across days and the parts merged afterwards with
+`python -m tunvord.correctness merge`; the default, part 1 of 1, runs every window:
 
-    uv run --no-sync modal run python/src/tunvord/remote/correctness.py::check \\
-        --bars-commit <full hash> --engine-commit <full hash>
+    uv run --no-sync modal run python/src/tunvord/remote/correctness.py::check --model qwen3-1_7b \\
+        --part 1 --of 2 --bars-commit <full hash> --engine-commit <full hash> --engine-sha256 <sha256> --out part1.json
 
 Every function has a server-side timeout. The app id is printed at the start; after a run, stop
 it with `modal app stop <app id>` and check `modal app list` shows it stopped. Never rely on the
 local client exiting.
 
-The run fans out over SHARDS containers of CORES physical cores each. A container runs
+The run fans out over containers of CORES physical cores, one window per core. A container runs
 transformers on its windows first, then one engine process per window in parallel (the engine
 is single-threaded until the thread pool lands), and compares each window in memory, so no
 logits are stored. The reference is regenerated from transformers every run.
@@ -42,12 +45,11 @@ from tunvord.reference.textset import TextSet, load_textset, seed_from_commit, w
 
 VOLUME_NAME = "tunvord-correctness"
 MOUNT = Path("/vol")
-MODEL_KEY = "qwen3-0_6b"
-GGUF_KEY = "qwen3-0_6b-bf16"
+# Memory per container: the fp32 transformers model, its logits for CORES windows, and the
+# engine's mapped BF16 file.
+MEMORY_MIB = {"qwen3-0_6b": 12 * 1024, "qwen3-1_7b": 20 * 1024}
 
-SHARDS = 25
-CORES = 8  # physical cores, two vCPUs each
-MEMORY_MIB = 12 * 1024
+CORES = 8  # physical cores, two vCPUs each; one window per core
 SHARD_TIMEOUT_S = 40 * 60
 VERIFY_TIMEOUT_S = 15 * 60
 
@@ -80,10 +82,30 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[4]
 
 
-def estimate_cost(seconds_per_shard: float) -> float:
-    """Dollars for one run: Modal bills the larger of requested and used CPU and memory."""
-    per_shard = seconds_per_shard * (CORES * CPU_PER_CORE_S + MEMORY_MIB / 1024 * MEMORY_PER_GIB_S)
-    return SHARDS * per_shard
+def gguf_key(model: str) -> str:
+    return f"{model}-bf16"
+
+
+def rate_per_second(model: str) -> float:
+    """Dollars per container-second: Modal bills the larger of requested and used CPU and memory."""
+    return CORES * CPU_PER_CORE_S + MEMORY_MIB[model] / 1024 * MEMORY_PER_GIB_S
+
+
+def estimate_cost(model: str, containers: int, seconds_per_container: float) -> float:
+    return containers * seconds_per_container * rate_per_second(model)
+
+
+def part_windows(total: int, part: int, of: int) -> list[int]:
+    """Part k of n is every n-th window from window k - 1, so the parts are disjoint, cover every
+    window between them, and each draws evenly from every book."""
+    if not 1 <= part <= of:
+        raise ValueError(f"part must be between 1 and {of}")
+    return list(range(part - 1, total, of))
+
+
+def shard_windows(windows: list[int]) -> list[list[int]]:
+    """Consecutive groups of CORES windows, one container each."""
+    return [windows[i : i + CORES] for i in range(0, len(windows), CORES)]
 
 
 def sha256(path: Path) -> str:
@@ -94,14 +116,14 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def pins(textset: TextSet, engine_sha256: str) -> list[tuple[str, int, str]]:
+def pins(model: str, textset: TextSet, engine_sha256: str) -> list[tuple[str, int, str]]:
     """(path on the volume, size, sha256) for every input the check reads."""
     models = repo_root() / "models.toml"
     import tomllib
 
-    gguf_pin = tomllib.loads(models.read_text(encoding="utf-8"))["gguf"][GGUF_KEY]
-    out = [(f"models/{GGUF_KEY}.gguf", int(gguf_pin["size"]), str(gguf_pin["sha256"]))]
-    out += [(f"hf/{MODEL_KEY}/{f.name}", f.size, f.sha256) for f in load_model(models, MODEL_KEY).files]
+    gguf_pin = tomllib.loads(models.read_text(encoding="utf-8"))["gguf"][gguf_key(model)]
+    out = [(f"models/{gguf_key(model)}.gguf", int(gguf_pin["size"]), str(gguf_pin["sha256"]))]
+    out += [(f"hf/{model}/{f.name}", f.size, f.sha256) for f in load_model(models, model).files]
     out += [(f"books/{b.key}.txt", b.pin.size, b.pin.sha256) for b in textset.books]
     out.append(("bin/teacher_forced", -1, engine_sha256))
     return out
@@ -122,8 +144,8 @@ def verify(expected: list[tuple[str, int, str]]) -> list[str]:
     return problems
 
 
-@app.function(cpu=float(CORES), memory=MEMORY_MIB, timeout=SHARD_TIMEOUT_S, volumes={str(MOUNT): volume})
-def run_shard(textset: TextSet, seed: int, indices: list[int]) -> dict[str, Any]:
+@app.function(cpu=float(CORES), memory=MEMORY_MIB["qwen3-0_6b"], timeout=SHARD_TIMEOUT_S, volumes={str(MOUNT): volume})
+def run_shard(model_key: str, textset: TextSet, seed: int, indices: list[int]) -> dict[str, Any]:
     import importlib
 
     started = time.monotonic()
@@ -131,7 +153,7 @@ def run_shard(textset: TextSet, seed: int, indices: list[int]) -> dict[str, Any]
     transformers: Any = importlib.import_module("transformers")
     tokenizers: Any = importlib.import_module("tokenizers")
 
-    hf = MOUNT / "hf" / MODEL_KEY
+    hf = MOUNT / "hf" / model_key
     tokenizer = tokenizers.Tokenizer.from_file(str(hf / "tokenizer.json"))
     paths = {b.key: MOUNT / "books" / f"{b.key}.txt" for b in textset.books}
     chosen = [
@@ -156,7 +178,7 @@ def run_shard(textset: TextSet, seed: int, indices: list[int]) -> dict[str, Any]
     reference_s = time.monotonic() - started
 
     # The engine: one single-threaded process per window, all at once.
-    gguf_path = MOUNT / "models" / f"{GGUF_KEY}.gguf"
+    gguf_path = MOUNT / "models" / f"{gguf_key(model_key)}.gguf"
     engine = MOUNT / "bin" / "teacher_forced"
     report = Report()
     with tempfile.TemporaryDirectory() as tmp:
@@ -195,45 +217,58 @@ def _textset() -> TextSet:
 
 
 @app.local_entrypoint()
-def upload(engine: str) -> None:
+def upload(engine: str, model: str = "qwen3-0_6b") -> None:
     """Puts every input on the volume once, then checks each against its pin on the server."""
     print(f"app id: {app.app_id}")
     textset = _textset()
     engine_path = Path(engine)
     models = repo_root() / "models.toml"
-    snapshot = next((repo_root() / ".cache/hf" / "models--Qwen--Qwen3-0.6B" / "snapshots").iterdir())
+    pin = load_model(models, model)
+    snapshot = repo_root() / ".cache/hf" / ("models--" + pin.repo.replace("/", "--")) / "snapshots" / pin.revision
     with volume.batch_upload(force=True) as uploads:
         batch: Any = uploads
-        batch.put_file(str(repo_root() / ".cache/models" / f"{GGUF_KEY}.gguf"), f"/models/{GGUF_KEY}.gguf")
-        for f in load_model(models, MODEL_KEY).files:
-            batch.put_file(str(snapshot / f.name), f"/hf/{MODEL_KEY}/{f.name}")
+        name = gguf_key(model)
+        batch.put_file(str(repo_root() / ".cache/models" / f"{name}.gguf"), f"/models/{name}.gguf")
+        for f in pin.files:
+            batch.put_file(str(snapshot / f.name), f"/hf/{model}/{f.name}")
         for b in textset.books:
             batch.put_file(str(repo_root() / ".cache/books" / f"{b.key}.txt"), f"/books/{b.key}.txt")
         batch.put_file(str(engine_path), "/bin/teacher_forced")
-    problems = verify.remote(pins(textset, sha256(engine_path)))
+    problems = verify.remote(pins(model, textset, sha256(engine_path)))
     print("uploaded and verified" if not problems else "\n".join(problems))
 
 
 @app.local_entrypoint()
-def verify_inputs(engine_sha256: str) -> None:
+def verify_inputs(engine_sha256: str, model: str = "qwen3-0_6b") -> None:
     """Checks the inputs already on the volume against their pins, without uploading."""
     print(f"app id: {app.app_id}")
-    problems = verify.remote(pins(_textset(), engine_sha256))
+    problems = verify.remote(pins(model, _textset(), engine_sha256))
     print("verified" if not problems else "\n".join(problems))
 
 
 @app.local_entrypoint()
-def check(bars_commit: str, engine_commit: str, engine_sha256: str, out: str = "") -> None:
+def check(
+    bars_commit: str,
+    engine_commit: str,
+    engine_sha256: str,
+    model: str = "qwen3-0_6b",
+    part: int = 1,
+    of: int = 1,
+    out: str = "",
+) -> None:
     print(f"app id: {app.app_id}")
     textset = _textset()
     seed = seed_from_commit(bars_commit)
-    problems = verify.remote(pins(textset, engine_sha256))
+    problems = verify.remote(pins(model, textset, engine_sha256))
     if problems:
         raise SystemExit("inputs on the volume don't match their pins:\n" + "\n".join(problems))
     total = len(textset.books) * textset.per_book
-    shards = [list(range(i, total, SHARDS)) for i in range(SHARDS)]
+    windows = part_windows(total, part, of)
+    shards = shard_windows(windows)
+    n = len(shards)
     started = time.monotonic()
-    results = list(run_shard.map([textset] * SHARDS, [seed] * SHARDS, shards))
+    runner: Any = run_shard.with_options(memory=MEMORY_MIB[model])  # pyright: ignore[reportUnknownMemberType]
+    results = list(runner.map([model] * n, [textset] * n, [seed] * n, shards))
     report = Report()
     for r in results:
         report.merge(Report(**r["report"]))
@@ -245,18 +280,19 @@ def check(bars_commit: str, engine_commit: str, engine_sha256: str, out: str = "
         "seed": seed,
         "engine_commit": engine_commit,
         "engine_sha256": engine_sha256,
-        "windows": total,
+        "model": model,
+        "part": part,
+        "of": of,
+        "windows": len(windows),
+        "windows_total": total,
         "modal": {
             "app_id": app.app_id,
-            "shards": SHARDS,
+            "shards": n,
             "cores_per_shard": CORES,
-            "memory_mib_per_shard": MEMORY_MIB,
+            "memory_mib_per_shard": MEMORY_MIB[model],
             "wall_seconds": time.monotonic() - started,
             "shard_seconds": sorted(round(r["seconds"]) for r in results),
-            "estimated_cost_usd": round(
-                sum(r["seconds"] for r in results) * (CORES * CPU_PER_CORE_S + MEMORY_MIB / 1024 * MEMORY_PER_GIB_S),
-                2,
-            ),
+            "estimated_cost_usd": round(sum(r["seconds"] for r in results) * rate_per_second(model), 2),
             "cost_note": "estimate from the standard rates read 2026-12-01; the Modal dashboard has the real figure",
         },
         "versions": results[0]["versions"],

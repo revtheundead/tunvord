@@ -1,10 +1,13 @@
 """The correctness check passes engine output equal to the reference and fails each bar on its own."""
 
+import itertools
 from pathlib import Path
 
 import numpy as np
+import pytest
 from safetensors.numpy import save_file
 
+from tunvord import correctness
 from tunvord.correctness import _final_norm, compare, write_tokens
 
 FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
@@ -79,3 +82,74 @@ def test_the_token_file_holds_every_sequence(tmp_path):
     reader = gguf.GGUFReader(str(tmp_path / "tokens.gguf"))
     assert [t.name for t in reader.tensors] == ["tokens.0"]
     assert list(np.asarray(reader.tensors[0].data)) == [0, 1, 2, 3, 4]
+
+
+def _part(part: int, of: int, windows: int, **report: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "positions": windows * 128,
+        "near_ties": 1,
+        "top1_misses": [],
+        "near_tie_flips": 0,
+        "max_logit_diff": 0.001,
+        "min_cosine": 0.99999999,
+        "min_cosine_at": f"part {part}",
+        "passed": True,
+        "model": "qwen3-1_7b",
+        "bars_commit": "cf2b310",
+        "seed": 1,
+        "engine_commit": "abc",
+        "engine_sha256": "def",
+        "part": part,
+        "of": of,
+        "windows": windows,
+        "windows_total": 200,
+        "modal": {"estimated_cost_usd": 2.0},
+    }
+    base.update(report)
+    return base
+
+
+def test_parts_merge_into_one_run():
+    merged = correctness.merge_parts(
+        [_part(2, 2, 100, max_logit_diff=0.003, min_cosine=0.9999995), _part(1, 2, 100, near_tie_flips=1)]
+    )
+    assert merged["positions"] == 200 * 128
+    assert merged["near_ties"] == 2
+    assert merged["near_tie_flips"] == 1
+    assert merged["max_logit_diff"] == 0.003
+    assert merged["min_cosine_at"] == "part 2"
+    assert merged["windows"] == 200
+    assert merged["estimated_cost_usd"] == 4.0
+    assert [p["part"] for p in merged["parts"]] == [1, 2]
+    assert merged["passed"]
+
+
+def test_a_miss_in_either_part_fails_the_merged_run():
+    merged = correctness.merge_parts([_part(1, 2, 100), _part(2, 2, 100, top1_misses=["x offset 3 position 9"])])
+    assert not merged["passed"]
+
+
+@pytest.mark.parametrize(
+    "parts, problem",
+    [
+        ([_part(1, 2, 100)], "expected parts 1 to 2"),
+        ([_part(1, 2, 100), _part(1, 2, 100)], "expected parts 1 to 2"),
+        ([_part(1, 2, 100), _part(2, 2, 100, seed=2)], "differ in seed"),
+        ([_part(1, 2, 100), _part(2, 2, 90)], "don't add up"),
+    ],
+)
+def test_parts_of_different_or_incomplete_runs_are_refused(parts, problem):
+    with pytest.raises(ValueError, match=problem):
+        correctness.merge_parts(parts)
+
+
+def test_part_windows_split_the_text_set_evenly():
+    remote = pytest.importorskip("tunvord.remote.correctness")
+    halves = [remote.part_windows(200, k, 2) for k in (1, 2)]
+    assert sorted(halves[0] + halves[1]) == list(range(200))
+    assert len(halves[0]) == len(halves[1]) == 100
+    thirds = [remote.part_windows(200, k, 3) for k in (1, 2, 3)]
+    assert sorted(itertools.chain(*thirds)) == list(range(200))
+    assert [len(s) for s in remote.shard_windows(halves[0])] == [8] * 12 + [4]
+    with pytest.raises(ValueError):
+        remote.part_windows(200, 3, 2)
