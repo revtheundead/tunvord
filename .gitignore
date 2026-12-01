@@ -15,6 +15,9 @@ node_modules/
 *.safetensors
 *.npz
 /data/raw/
+# except the small generated test fixtures, which are committed and checked against their generator
+!/tests/fixtures/*.gguf
+!/tests/fixtures/*.safetensors
 # The MLflow store is rebuildable from committed manifests
 /mlruns/
 mlflow.db

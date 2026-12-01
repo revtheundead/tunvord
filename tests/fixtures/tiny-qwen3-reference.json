@@ -1,0 +1,20 @@
+{
+  "model": "tiny",
+  "lengths": [
+    1,
+    7,
+    33,
+    70
+  ],
+  "compute": {
+    "dtype": "float32",
+    "device": "cpu",
+    "threads": 4,
+    "teacher_forced": true
+  },
+  "versions": {
+    "torch": "2.15.0+cpu",
+    "transformers": "5.24.1"
+  },
+  "output_sha256": "5c147a18daac2052686d432b45af886f887b4ecf64a14a9f67f17001f8d1eb46"
+}

@@ -67,6 +67,7 @@ Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), the m
 | `pre-commit` | 4.7.0 | MIT | pre-commit hooks |
 | `clang-format` | 22.1.8 | Apache-2.0 WITH LLVM-exception | C++ format, matching the LLVM major |
 | `clang-tidy` | 22.1.8 | Apache-2.0 WITH LLVM-exception | C++ lint, matching the LLVM major |
+| `gguf` | 0.19.0 | MIT | dev group: writes the test fixtures (the tiny model and the kernel blocks) and dequantises their blocks independently of the engine. [PyPI](https://pypi.org/project/gguf/0.19.0/), checked 2026-12-01 |
 
 ## Models
 
