@@ -19,6 +19,8 @@ TEST(Cli, UsageErrorsExitWithTwo) {
     EXPECT_EQ(run({"serve", "--model=m.gguf", "--port=70000"}), 2);
     EXPECT_EQ(run({"serve", "--model=m.gguf", "--thinking=maybe"}), 2);
     EXPECT_EQ(run({"serve", "--model=m.gguf", "--kv-type", "q8"}), 2);
+    EXPECT_EQ(run({"serve", "--model=m.gguf", "--threads", "0"}), 2);
+    EXPECT_EQ(run({"serve", "--model=m.gguf", "--spin", "sometimes"}), 2);
 }
 
 TEST(Cli, HelpExitsWithZero) { EXPECT_EQ(run({"serve", "--help"}), 0); }

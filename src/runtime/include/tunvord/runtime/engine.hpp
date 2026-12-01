@@ -119,6 +119,8 @@ struct EngineOptions {
     model::KvType kv_type = model::KvType::f16;
     std::chrono::seconds request_timeout{600};
     std::size_t prefill_chunk = 32;  // prompt tokens per step
+    std::size_t threads = 1;         // each step's matrix products and attention are split over these
+    bool spin = true;                // waiting threads spin briefly before sleeping
     // A pause before every step, so tests of disconnects, queues and draining can rely on a
     // request still running. Always zero in the server.
     std::chrono::microseconds step_delay{0};
@@ -197,6 +199,7 @@ class Engine {
     std::int32_t think_close_ = -1;
 
     // Touched only by the worker thread.
+    std::unique_ptr<kernels::ThreadPool> pool_;
     std::unique_ptr<model::KvCache> cache_;
     std::unique_ptr<model::Scratch> scratch_;
     std::unique_ptr<Sampler> sampler_;

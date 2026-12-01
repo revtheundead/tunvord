@@ -159,7 +159,8 @@ std::expected<std::unique_ptr<Engine>, Error> Engine::open(const std::string& pa
         options.kv_tokens != 0 ? options.kv_tokens : options.max_streams * options.context;
     e->cache_ =
         std::make_unique<model::KvCache>(e->model_->kv_shape(), blocks_for(kv_tokens), options.kv_type);
-    e->scratch_ = std::make_unique<model::Scratch>(e->model_->make_scratch());
+    e->pool_ = std::make_unique<kernels::ThreadPool>(options.threads, options.spin);
+    e->scratch_ = std::make_unique<model::Scratch>(e->model_->make_scratch(e->pool_.get()));
     e->sampler_ = std::make_unique<Sampler>(e->model_->config().vocab);
     e->worker_ = std::thread([raw = e.get()] { raw->run(); });
     return e;

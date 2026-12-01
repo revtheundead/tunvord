@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "tunvord/runtime/cpu.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/server/server.hpp"
 #include "tunvord/version.hpp"
@@ -40,6 +41,9 @@ Serves the model over an OpenAI-compatible HTTP API.
   --max-queue N            requests waiting to start; more get 429 (default 16)
   --kv-tokens N            positions in the KV cache (default max-streams x ctx-size)
   --kv-type f16|f32        KV cache precision (default f16)
+  --threads N              compute threads (default: physical cores, capped by a cgroup CPU quota)
+  --spin on|off            waiting compute threads spin briefly before sleeping
+                           (default on, off under a CPU quota)
   --max-connections N      connection threads (default 32)
   --request-timeout S      seconds a request may take, queue included (default 600)
   --drain-timeout S        seconds running requests get to finish on SIGTERM (default 30)
@@ -90,13 +94,26 @@ std::string trim(std::string_view s) {
 
 int serve(std::span<const std::string_view> args) {
     static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help"};
-    static const std::vector<std::string> kValued = {
-        "--model",         "--alias",           "--host",
-        "--port",          "--api-key-file",    "--allowed-host",
-        "--thinking",      "--reasoning-field", "--ctx-size",
-        "--max-streams",   "--max-queue",       "--kv-tokens",
-        "--kv-type",       "--max-connections", "--request-timeout",
-        "--drain-timeout", "--log-format",      "--log-level"};
+    static const std::vector<std::string> kValued = {"--model",
+                                                     "--alias",
+                                                     "--host",
+                                                     "--port",
+                                                     "--api-key-file",
+                                                     "--allowed-host",
+                                                     "--thinking",
+                                                     "--reasoning-field",
+                                                     "--ctx-size",
+                                                     "--max-streams",
+                                                     "--max-queue",
+                                                     "--kv-tokens",
+                                                     "--kv-type",
+                                                     "--max-connections",
+                                                     "--request-timeout",
+                                                     "--drain-timeout",
+                                                     "--log-format",
+                                                     "--log-level",
+                                                     "--threads",
+                                                     "--spin"};
     Flags flags;
     for (std::size_t i = 0; i < args.size(); ++i) {
         std::string arg(args[i]);
@@ -143,6 +160,10 @@ int serve(std::span<const std::string_view> args) {
         return true;
     };
     std::size_t port = 8080;
+    const runtime::ThreadDefault detected = runtime::default_threads();
+    eo.threads = detected.threads;
+    eo.spin = !detected.quota;
+    std::string threads_source = detected.source;
     std::size_t request_timeout = 600;
     std::size_t drain_timeout = 30;
     for (auto [name, out] : std::initializer_list<std::pair<const char*, std::size_t*>>{
@@ -153,10 +174,23 @@ int serve(std::span<const std::string_view> args) {
              {"--max-connections", &so.max_connections},
              {"--port", &port},
              {"--request-timeout", &request_timeout},
-             {"--drain-timeout", &drain_timeout}}) {
+             {"--drain-timeout", &drain_timeout},
+             {"--threads", &eo.threads}}) {
         if (!size_flag(name, *out)) {
             return usage_error(std::string(name) + " must be a whole number");
         }
+    }
+    if (flags.get("--threads")) {
+        if (eo.threads == 0) {
+            return usage_error("--threads must be at least 1");
+        }
+        threads_source = "--threads";
+    }
+    if (auto v = flags.get("--spin")) {
+        if (*v != "on" && *v != "off") {
+            return usage_error("--spin must be on or off");
+        }
+        eo.spin = *v == "on";
     }
     if (port > 65535) {
         return usage_error("--port must be at most 65535");
@@ -279,7 +313,10 @@ int serve(std::span<const std::string_view> args) {
              {"auth", !so.api_key.empty()},
              {"thinking_default", so.default_thinking},
              {"max_streams", eo.max_streams},
-             {"context", eo.context}});
+             {"context", eo.context},
+             {"threads", eo.threads},
+             {"threads_from", threads_source},
+             {"spin", eo.spin}});
 
     std::thread waiter([&] {
         int sig = 0;
