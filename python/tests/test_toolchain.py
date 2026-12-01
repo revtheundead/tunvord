@@ -1,6 +1,7 @@
 """scripts/toolchain.py unpacks only the kept paths, symlinks included, with the top folder stripped."""
 
 import io
+import json
 import tarfile
 
 import toolchain
@@ -45,3 +46,18 @@ def test_without_a_keep_list_everything_is_unpacked(tmp_path):
     toolchain.unpack(archive, dest, strip=1)
     assert (dest / "bin" / "opt").is_file()
     assert (dest / "lib" / "libLLVM.so").is_file()
+
+
+def test_cache_key_follows_only_its_own_pin(tmp_path, monkeypatch):
+    pins = {"tools": {"llvm": {"version": "1", "keep": ["bin/clang"]}, "cmake": {"version": "1"}}}
+    path = tmp_path / "toolchain.json"
+    monkeypatch.setattr(toolchain, "PINS", path)
+
+    def key_after(change):
+        change(pins)
+        path.write_text(json.dumps(pins))
+        return toolchain.cache_key("llvm")
+
+    first = key_after(lambda p: None)
+    assert key_after(lambda p: p["tools"]["cmake"].update(version="2")) == first
+    assert key_after(lambda p: p["tools"]["llvm"]["keep"].append("bin/lld")) != first

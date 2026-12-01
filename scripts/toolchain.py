@@ -2,6 +2,7 @@
 
     python3 scripts/toolchain.py fetch cmake ninja llvm zig
     python3 scripts/toolchain.py verify
+    python3 scripts/toolchain.py cache-key llvm
 
 Each archive is downloaded to .cache/downloads/, checked against its pinned sha256, and
 unpacked to .cache/toolchain/<tool>/. A tool with a "keep" list unpacks only those paths (a
@@ -9,7 +10,9 @@ path ending in / keeps everything under it): the full LLVM release is 12 GB unpa
 than a CI runner has free, and the build needs about 650 MB of it. A stamp file records the version and hash, so a fetch
 that is already done is skipped. `verify` re-hashes every kept archive and fails on any
 mismatch, which is the check to run before a benchmark, eval, gate or release, and whenever a
-build fails in a way that makes no sense. Standard library only, so it runs before anything
+build fails in a way that makes no sense. `cache-key` prints a hash of one tool's pin entry
+(version, URLs, hashes and keep list), which CI uses to cache that tool's unpacked folder on its
+own, so a change to any other pin leaves it cached. Standard library only, so it runs before anything
 else is installed.
 """
 
@@ -130,15 +133,26 @@ def verify() -> int:
     return 1 if bad else 0
 
 
+def cache_key(name: str) -> str:
+    """A hash of one tool's whole pin entry: it changes when the version, a hash or the keep list does."""
+    pin = json.loads(PINS.read_text())["tools"][name]
+    return hashlib.sha256(json.dumps(pin, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     fetch_cmd = sub.add_parser("fetch", help="download, check and unpack tools")
     fetch_cmd.add_argument("names", nargs="+", choices=sorted(json.loads(PINS.read_text())["tools"]))
     sub.add_parser("verify", help="re-hash every kept archive")
+    key_cmd = sub.add_parser("cache-key", help="print a hash of one tool's pin entry")
+    key_cmd.add_argument("name", choices=sorted(json.loads(PINS.read_text())["tools"]))
     args = parser.parse_args()
     if args.command == "fetch":
         fetch(args.names)
+        return 0
+    if args.command == "cache-key":
+        print(cache_key(args.name))
         return 0
     return verify()
 

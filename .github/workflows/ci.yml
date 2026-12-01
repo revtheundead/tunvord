@@ -30,6 +30,17 @@ jobs:
             .cache/downloads
             .cache/fetchcontent
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      # The unpacked LLVM (about 650 MB) has its own entry, keyed on its pin and keep list only,
+      # so only the first run after an LLVM change downloads the 1.9 GB archive.
+      - name: LLVM cache key
+        id: llvm
+        run: echo "key=llvm-${{ runner.os }}-${{ runner.arch }}-$(python3 scripts/toolchain.py cache-key llvm)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/toolchain/llvm
+            .cache/toolchain/llvm.stamp
+          key: ${{ steps.llvm.outputs.key }}
       - name: Python environment
         run: uv sync --locked
       - name: Format and hooks
@@ -44,6 +55,7 @@ jobs:
       - name: clang-tidy
         run: |
           python3 scripts/toolchain.py fetch cmake ninja llvm
+          rm -f .cache/downloads/LLVM-*
           .cache/toolchain/cmake/bin/cmake --preset clang-debug
           git ls-files '*.cpp' | xargs uv run --no-sync clang-tidy -p build/clang-debug --quiet
 
@@ -78,8 +90,23 @@ jobs:
             .cache/downloads
             .cache/fetchcontent
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - name: LLVM cache key
+        if: contains(matrix.tools, 'llvm')
+        id: llvm
+        run: echo "key=llvm-${{ runner.os }}-${{ runner.arch }}-$(python3 scripts/toolchain.py cache-key llvm)" >> "$GITHUB_OUTPUT"
+      - if: contains(matrix.tools, 'llvm')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/toolchain/llvm
+            .cache/toolchain/llvm.stamp
+          key: ${{ steps.llvm.outputs.key }}
       - name: Pinned tools
-        run: python3 scripts/toolchain.py fetch ${{ matrix.tools }}
+        # The LLVM archive is deleted once unpacked: it frees 1.9 GB of runner disk, and it keeps
+        # the archive out of the shared tools cache, whichever job saves that first.
+        run: |
+          python3 scripts/toolchain.py fetch ${{ matrix.tools }}
+          rm -f .cache/downloads/LLVM-*
       - name: Configure, build and test
         run: .cache/toolchain/cmake/bin/cmake --workflow --preset ${{ matrix.preset }}
 
