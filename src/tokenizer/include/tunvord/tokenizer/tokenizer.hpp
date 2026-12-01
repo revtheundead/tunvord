@@ -60,6 +60,12 @@ class Tokenizer {
     // Fails only on text that isn't valid UTF-8.
     [[nodiscard]] std::expected<std::vector<std::int32_t>, Error> encode(std::string_view text,
                                                                          Specials specials) const;
+    // The same, with a byte mask choosing where added tokens may be recognised: one may match only
+    // where every one of its bytes has a nonzero entry. The text is otherwise encoded in one pass,
+    // so BPE pieces join across the mask's boundaries exactly as they would without it. A rendered
+    // chat template uses this with nonzero entries for bytes written by the template itself.
+    [[nodiscard]] std::expected<std::vector<std::int32_t>, Error> encode(
+        std::string_view text, std::span<const std::uint8_t> special_allowed) const;
     // The bytes of the tokens, joined. A token can end inside a UTF-8 character, so the result
     // of decoding part of a sequence may not be valid UTF-8 on its own.
     [[nodiscard]] std::string decode(std::span<const std::int32_t> ids) const;

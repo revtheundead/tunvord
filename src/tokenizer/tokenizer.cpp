@@ -266,15 +266,34 @@ std::expected<void, Error> Tokenizer::Impl::encode_text(std::string_view raw,
 
 std::expected<std::vector<std::int32_t>, Error> Tokenizer::encode(std::string_view text,
                                                                   Specials specials) const {
-    std::vector<std::int32_t> out;
     if (specials == Specials::as_text) {
+        std::vector<std::int32_t> out;
         if (auto ok = impl_->encode_text(text, out); !ok) {
             return std::unexpected(ok.error());
         }
         return out;
     }
+    const std::vector<std::uint8_t> everywhere(text.size(), 1);
+    return encode(text, everywhere);
+}
+
+std::expected<std::vector<std::int32_t>, Error> Tokenizer::encode(
+    std::string_view text, std::span<const std::uint8_t> special_allowed) const {
+    if (special_allowed.size() != text.size()) {
+        return fail("the special-token mask must have one entry per byte of the text");
+    }
+    // An added token may only start where every one of its bytes is allowed.
+    auto allowed = [&](std::size_t from, std::size_t size) {
+        for (std::size_t k = from; k < from + size; ++k) {
+            if (special_allowed[k] == 0) {
+                return false;
+            }
+        }
+        return true;
+    };
     // Split out added tokens first, matching the longest one at the leftmost position, as
     // Hugging Face does; the stretches between them are ordinary text.
+    std::vector<std::int32_t> out;
     std::size_t start = 0;
     std::size_t i = 0;
     while (i < text.size()) {
@@ -282,7 +301,7 @@ std::expected<std::vector<std::int32_t>, Error> Tokenizer::encode(std::string_vi
         std::size_t best_size = 0;
         for (std::int32_t id : impl_->specials_by_first_byte[static_cast<unsigned char>(text[i])]) {
             const std::string& t = impl_->tokens[static_cast<std::size_t>(id)];
-            if (t.size() > best_size && text.substr(i).starts_with(t)) {
+            if (t.size() > best_size && text.substr(i).starts_with(t) && allowed(i, t.size())) {
                 best = id;
                 best_size = t.size();
             }
