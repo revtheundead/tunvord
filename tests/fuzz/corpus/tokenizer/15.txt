@@ -1,0 +1,1 @@
+ﬁ ﬀ ﬃ (ligatures stay, NFC only)

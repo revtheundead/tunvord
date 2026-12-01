@@ -12,6 +12,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 option(TUNVORD_WERROR "Treat compiler warnings as errors" OFF)
 option(TUNVORD_BUILD_TESTS "Build the unit tests" ON)
 option(TUNVORD_BUILD_BENCH "Build the micro-benchmarks" ON)
+option(TUNVORD_BUILD_FUZZ "Build the libFuzzer targets (Clang only)" OFF)
 set(TUNVORD_SANITIZE "" CACHE STRING "Sanitizers to enable, as a list: address;undefined or thread")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -74,4 +75,8 @@ endif()
 
 if(TUNVORD_BUILD_BENCH)
   add_subdirectory(bench)
+endif()
+
+if(TUNVORD_BUILD_FUZZ)
+  add_subdirectory(tests/fuzz)
 endif()

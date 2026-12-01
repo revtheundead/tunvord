@@ -1,0 +1,2 @@
+spaces before newline   
+   spaces after

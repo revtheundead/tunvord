@@ -49,6 +49,18 @@
       }
     },
     {
+      "name": "clang-fuzz",
+      "displayName": "libFuzzer targets: pinned LLVM Clang with ASan and UBSan",
+      "inherits": "clang-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "TUNVORD_SANITIZE": "address;undefined",
+        "TUNVORD_BUILD_FUZZ": "ON",
+        "TUNVORD_BUILD_TESTS": "OFF",
+        "TUNVORD_BUILD_BENCH": "OFF"
+      }
+    },
+    {
       "name": "a53-qemu",
       "displayName": "Cortex-A53 check: aarch64 GCC 14, tests under QEMU emulating a Cortex-A53",
       "inherits": "base",
@@ -74,6 +86,7 @@
     { "name": "clang-asan", "configurePreset": "clang-asan" },
     { "name": "clang-tsan", "configurePreset": "clang-tsan" },
     { "name": "a53-qemu", "configurePreset": "a53-qemu" },
+    { "name": "clang-fuzz", "configurePreset": "clang-fuzz" },
     { "name": "gcc-release", "configurePreset": "gcc-release" }
   ],
   "testPresets": [
