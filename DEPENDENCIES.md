@@ -12,6 +12,7 @@ Pinned in `cmake/toolchain.json`, fetched and checked by `scripts/toolchain.py` 
 | `ninja` | 1.13.2 | Apache-2.0 | build runner | [GitHub release](https://github.com/ninja-build/ninja/releases/tag/v1.13.2) |
 | `llvm` | 22.1.8 | Apache-2.0 WITH LLVM-exception | Clang, libc++ and lld for the glibc test lane (sanitizers, clang-tidy) | [GitHub release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8) |
 | `zig` | 0.17.1 | MIT | fallback static musl compiler (`zig c++`) | [ziglang.org index](https://ziglang.org/download/index.json) |
+| `llama_cpp` | v1.1.0, commit `171527522610996f5f0acf12334e185156ca8f44` | MIT | offline model tool only, never linked: its converter writes the BF16 base GGUF and its quantiser the ladder | [GitHub release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0), source archive pinned by SHA-256, checked 2026-12-01 |
 | `gcc-14` | Ubuntu 24.04 package | GPL-3.0-or-later WITH GCC-exception-3.1 | GCC test lane, CI only | Ubuntu 24.04 runner image |
 
 The LLVM tarball's `ld.lld` links against `libxml2.so.2`, which Ubuntu 24.04 provides and newer distributions may not. Local builds therefore run in an `ubuntu:24.04` container, like CI.
@@ -67,6 +68,7 @@ Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), the m
 | `pre-commit` | 4.7.0 | MIT | pre-commit hooks |
 | `clang-format` | 22.1.8 | Apache-2.0 WITH LLVM-exception | C++ format, matching the LLVM major |
 | `clang-tidy` | 22.1.8 | Apache-2.0 WITH LLVM-exception | C++ lint, matching the LLVM major |
+| `sentencepiece` | 0.2.3 | Apache-2.0 | `convert` extra: llama.cpp's converter imports it before falling back to Qwen's BPE vocabulary. [PyPI](https://pypi.org/project/sentencepiece/0.2.3/), checked 2026-12-01 |
 | `gguf` | 0.19.0 | MIT | dev group: writes the test fixtures (the tiny model and the kernel blocks) and dequantises their blocks independently of the engine. [PyPI](https://pypi.org/project/gguf/0.19.0/), checked 2026-12-01 |
 
 ## Models

@@ -12,6 +12,9 @@ dependencies = ["numpy>=2.5.5", "safetensors>=0.8.0"]
 [project.optional-dependencies]
 # The Hugging Face reference harness: fp32 on CPU.
 reference = ["torch==2.15.0", "transformers==5.24.1", "huggingface-hub==2.5.0"]
+# The offline model tools: llama.cpp's converter imports sentencepiece before it falls back
+# to the BPE vocabulary Qwen uses, so it is needed even though no SentencePiece file is read.
+convert = ["sentencepiece==0.2.3"]
 
 [project.scripts]
 tunvord-lab = "tunvord.cli:main"

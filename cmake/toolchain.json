@@ -68,6 +68,20 @@
         "url": "https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz",
         "sha256": "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795"
       }
+    },
+    "llama_cpp": {
+      "version": "v1.1.0 (171527522610996f5f0acf12334e185156ca8f44)",
+      "source": "https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0",
+      "note": "Offline model tool only: its converter writes the BF16 base GGUF and its quantiser the ladder. Never linked into tunvord.",
+      "strip_components": 1,
+      "x86_64": {
+        "url": "https://github.com/ggml-org/llama.cpp/archive/171527522610996f5f0acf12334e185156ca8f44.tar.gz",
+        "sha256": "00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c"
+      },
+      "aarch64": {
+        "url": "https://github.com/ggml-org/llama.cpp/archive/171527522610996f5f0acf12334e185156ca8f44.tar.gz",
+        "sha256": "00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c"
+      }
     }
   },
   "alpine": {

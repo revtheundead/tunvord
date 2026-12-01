@@ -15,3 +15,13 @@ licence = "Apache-2.0"
 "tokenizer.json" = { size = 11422654, sha256 = "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4" }
 "tokenizer_config.json" = { size = 9732, sha256 = "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101" }
 "vocab.json" = { size = 2776833, sha256 = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" }
+
+# GGUF files made locally from the pinned reference weights with the offline tools in
+# cmake/toolchain.json. Each is checked by size and sha256 like the downloads.
+
+[gguf.qwen3-0_6b-bf16]
+from = "reference.qwen3-0_6b"
+tool = "llama_cpp v1.1.0"
+command = "convert_hf_to_gguf.py <snapshot> --outtype bf16"
+size = 1509347264
+sha256 = "b3314af73afc08afe683ff7772c536df84aa2970ab4ed0202976652151cf6bac"
