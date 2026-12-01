@@ -15,11 +15,15 @@ python3 scripts/toolchain.py fetch cmake ninja llvm
 
 Presets: `gcc-debug` (GCC 14), `clang-debug` (the pinned LLVM Clang with libc++), `clang-asan` (Clang with AddressSanitizer and UndefinedBehaviorSanitizer), `clang-tsan` (Clang with ThreadSanitizer) and `a53-qemu` (an aarch64 cross build whose tests run under QEMU emulating a Cortex-A53, the Raspberry Pi 3's core; it needs Ubuntu's `g++-14-aarch64-linux-gnu` and `qemu-user`). Each workflow preset configures, builds and runs the tests. `gcc-release` builds an optimised binary.
 
-## Serving a model
+## Getting and serving a model
 
 ```bash
-build/gcc-release/src/cli/tunvord serve --model qwen3-0_6b-bf16.gguf --port 8080
+tunvord models                     # what tunvord can download
+tunvord pull qwen3-0_6b-q8_0       # download over HTTPS, checked against its SHA-256 pin
+tunvord serve --model qwen3-0_6b-q8_0 --port 8080
 ```
+
+`pull` writes to `$TUNVORD_MODELS`, or `~/.cache/tunvord/models` by default. An interrupted download resumes where it stopped, and a file only gets its final name once its size and SHA-256 match the pin. `tunvord verify NAME|FILE` hashes a model again and compares it with its pin, or with `--sha256`. `serve --verify` does the same before loading. `--model` also takes a path to any GGUF file.
 
 `tunvord serve --help` lists the options. The server listens on 127.0.0.1 by default. To listen beyond this machine you need an API key, from `--api-key-file` or `TUNVORD_API_KEY`, or the explicit `--insecure-no-auth`. Every request's `Host` must be a localhost name, an IP address, or a name given with `--allowed-host`, so a web page can't reach the server through DNS rebinding.
 
