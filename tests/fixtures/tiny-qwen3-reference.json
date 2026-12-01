@@ -16,5 +16,5 @@
     "torch": "2.15.0+cpu",
     "transformers": "5.24.1"
   },
-  "output_sha256": "5c147a18daac2052686d432b45af886f887b4ecf64a14a9f67f17001f8d1eb46"
+  "output_sha256": "d111190513f55687896f6357395f31542cec792d8a4fb6ca4eac3620d711a0e7"
 }

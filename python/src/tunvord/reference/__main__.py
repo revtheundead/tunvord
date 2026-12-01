@@ -9,9 +9,10 @@ one logits tensor per prompt) and manifest.json to the output folder.
 
 `--model tiny` builds the tiny test model (tunvord.testdata) in transformers instead, from the
 same weights the fixtures hold, and writes its reference to tests/fixtures/, where it is
-committed. Besides tokens and logits it records `hidden.<i>`, the hidden states transformers
-returns: the embeddings, the residual stream after each layer but the last, and the last
-layer's output after the final norm.
+committed. It is a GGUF of F32 tensors, so the C++ tests read it with the engine's own reader.
+Besides tokens and logits it records `hidden.<i>`, the hidden states transformers returns: the
+embeddings, the residual stream after each layer but the last, and the last layer's output
+after the final norm.
 """
 
 import argparse
@@ -87,8 +88,8 @@ TINY_LENGTHS = (1, 7, 33, 70)
 def run_tiny(out: Path, threads: int) -> Path:
     torch: Any = importlib.import_module("torch")
     transformers: Any = importlib.import_module("transformers")
-    save_file: Any = importlib.import_module("safetensors.torch").save_file
     np: Any = importlib.import_module("numpy")
+    gguf: Any = importlib.import_module("gguf")
     testdata: Any = importlib.import_module("tunvord.testdata")
 
     cfg = testdata.TINY
@@ -126,13 +127,24 @@ def run_tiny(out: Path, threads: int) -> Path:
         for i, length in enumerate(TINY_LENGTHS):
             ids = torch.from_numpy(rng.integers(0, n_normal, size=(1, length), dtype=np.int64))
             result = model(input_ids=ids, output_hidden_states=True)
-            tensors[f"tokens.{i}"] = ids[0].contiguous()
-            tensors[f"logits.{i}"] = result.logits[0].to(torch.float32).contiguous()
-            tensors[f"hidden.{i}"] = torch.stack([h[0] for h in result.hidden_states]).contiguous()
+            tensors[f"tokens.{i}"] = ids[0].numpy().astype(np.int32)
+            tensors[f"logits.{i}"] = result.logits[0].to(torch.float32).numpy()
+            tensors[f"hidden.{i}"] = torch.stack([h[0] for h in result.hidden_states]).to(torch.float32).numpy()
 
     out.mkdir(parents=True, exist_ok=True)
-    data = out / "tiny-qwen3-reference.safetensors"
-    save_file(tensors, str(data))
+    data = out / "tiny-qwen3-reference.gguf"
+    writer = gguf.GGUFWriter(str(data), "reference")
+    writer.add_uint32("reference.sequences", len(TINY_LENGTHS))
+    for name, value in tensors.items():
+        if value.dtype == np.int32:
+            # Token ids as float32: exact below 2^24, and every reader handles F32.
+            writer.add_tensor(name, value.astype(np.float32))
+        else:
+            writer.add_tensor(name, np.ascontiguousarray(value))
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
     manifest: dict[str, Any] = {
         "model": "tiny",
         "lengths": list(TINY_LENGTHS),

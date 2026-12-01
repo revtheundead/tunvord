@@ -22,7 +22,7 @@ def test_the_committed_fixtures_match_a_fresh_generation(tmp_path):
 
 
 def test_every_fixture_is_listed():
-    assert {p.name for p in FIXTURES.glob("*.gguf")} == set(FILES)
+    assert {p.name for p in FIXTURES.glob("*.gguf")} == {*FILES, "tiny-qwen3-reference.gguf"}
 
 
 def test_the_tiny_weights_are_exact_in_bf16():
@@ -47,7 +47,7 @@ def test_the_tiny_vocabulary_is_unique_and_full():
         assert a + b in tokens
 
 
-@pytest.mark.parametrize("name", ["tiny-qwen3-reference.safetensors"])
+@pytest.mark.parametrize("name", ["tiny-qwen3-reference.gguf"])
 def test_the_tiny_reference_matches_its_manifest(name):
     manifest = json.loads((FIXTURES / "tiny-qwen3-reference.json").read_text())
     assert manifest["output_sha256"] == sha256_file(FIXTURES / name)
