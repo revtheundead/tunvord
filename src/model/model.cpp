@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 #include <utility>
 
 namespace tunvord::model {
@@ -176,9 +177,10 @@ std::expected<Model, Error> Model::load(const gguf::File& file, std::size_t max_
     return m;
 }
 
-Scratch Model::make_scratch() const {
+Scratch Model::make_scratch(kernels::ThreadPool* pool) const {
     const Config& c = config_;
     Scratch s;
+    s.pool = pool;
     s.x.resize(c.hidden);
     s.h.resize(c.hidden);
     s.q.resize(c.heads * c.head_dim);
@@ -199,7 +201,19 @@ void Model::matvec(const kernels::Matrix& w, std::span<const float> x, std::span
                    Scratch& scratch) const {
     const auto format = kernels::activation_format(w.type);
     kernels::quantize_activations(format, x, scratch.quantized);
-    kernels::matvec_rows(w, x.data(), scratch.quantized.data(), y.data(), 0, w.rows);
+    const std::byte* xq = scratch.quantized.data();
+    if (scratch.pool == nullptr) {
+        kernels::matvec_rows(w, x.data(), xq, y.data(), 0, w.rows);
+        return;
+    }
+    // Rows are independent and each is one whole dot product, so any split gives the same bits.
+    constexpr std::size_t kRowsPerPart = 16;
+    scratch.pool->run(
+        w.rows,
+        [&](std::size_t begin, std::size_t end) {
+            kernels::matvec_rows(w, x.data(), xq, y.data(), begin, end);
+        },
+        kRowsPerPart);
 }
 
 template <typename T>
@@ -209,20 +223,37 @@ void Model::attend(const KvCache& cache, const Sequence& sequence, std::size_t l
     const std::size_t group = c.heads / c.kv_heads;
     const float scale = 1.0F / std::sqrt(static_cast<float>(c.head_dim));
     const std::size_t n_blocks = position / kBlockTokens + 1;
-    std::array<kernels::KvChunk<T>, 1> one{};
-    std::vector<kernels::KvChunk<T>> chunks(n_blocks, one[0]);
+    // Every KV head's chunks first (pointer arithmetic only), then the heads in parallel.
+    auto& chunks = [&]() -> std::vector<kernels::KvChunk<T>>& {
+        if constexpr (std::is_same_v<T, float>) {
+            return scratch.chunks_f32;
+        } else {
+            return scratch.chunks_f16;
+        }
+    }();
+    chunks.resize(c.kv_heads * n_blocks);
     for (std::size_t kvh = 0; kvh < c.kv_heads; ++kvh) {
         for (std::size_t b = 0; b < n_blocks; ++b) {
             const std::uint32_t block = sequence.blocks[b];
             const std::size_t count = b + 1 < n_blocks ? kBlockTokens : position % kBlockTokens + 1;
-            chunks[b] = {cache.keys<T>(block, layer, kvh), cache.values<T>(block, layer, kvh), count};
+            chunks[kvh * n_blocks + b] = {cache.keys<T>(block, layer, kvh),
+                                          cache.values<T>(block, layer, kvh), count};
         }
-        for (std::size_t g = 0; g < group; ++g) {
-            const std::size_t head = kvh * group + g;
+    }
+    // Each query head is one independent online softmax over its KV head's chunks.
+    auto heads = [&](std::size_t begin, std::size_t end) {
+        for (std::size_t head = begin; head < end; ++head) {
+            const std::size_t kvh = head / group;
             const std::span<const float> q(scratch.q.data() + head * c.head_dim, c.head_dim);
             const std::span<float> out(scratch.attn.data() + head * c.head_dim, c.head_dim);
-            kernels::attention<T>(q, chunks, cache.row_stride(), scale, out);
+            kernels::attention<T>(q, std::span(chunks).subspan(kvh * n_blocks, n_blocks), cache.row_stride(),
+                                  scale, out);
         }
+    };
+    if (scratch.pool == nullptr) {
+        heads(0, c.heads);
+    } else {
+        scratch.pool->run(c.heads, heads);
     }
 }
 

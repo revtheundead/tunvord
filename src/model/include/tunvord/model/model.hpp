@@ -10,6 +10,7 @@
 
 #include "tunvord/gguf/gguf.hpp"
 #include "tunvord/kernels/kernels.hpp"
+#include "tunvord/kernels/thread_pool.hpp"
 #include "tunvord/model/kv_cache.hpp"
 
 // The decoder: a Qwen3-shaped transformer read from a GGUF file. Each block is pre-norm
@@ -60,10 +61,14 @@ struct Layer {
 using ResidualHook =
     std::function<void(std::size_t layer, std::size_t position, std::span<const float> residual)>;
 
-// Per-request working memory, allocated once and reused for every token.
+// Per-request working memory, allocated once and reused for every token, and the threads the
+// request's matrix products and attention heads are split over (none: the caller's thread only).
 struct Scratch {
     std::vector<float> x, h, q, k, v, attn, out, gate, up;
     std::vector<std::byte> quantized;
+    std::vector<kernels::KvChunk<float>> chunks_f32;  // per KV head, its blocks in order
+    std::vector<kernels::KvChunk<std::uint16_t>> chunks_f16;
+    kernels::ThreadPool* pool = nullptr;
 };
 
 class Model {
@@ -76,7 +81,7 @@ class Model {
     [[nodiscard]] KvShape kv_shape() const noexcept {
         return {config_.layers, config_.kv_heads, config_.head_dim};
     }
-    [[nodiscard]] Scratch make_scratch() const;
+    [[nodiscard]] Scratch make_scratch(kernels::ThreadPool* pool = nullptr) const;
 
     // Runs `tokens` at positions sequence.length onwards, storing their keys and values in the
     // sequence's blocks (taking new blocks from the cache as needed). Writes vocab logits for

@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -62,11 +63,12 @@ struct Outputs {
     std::vector<std::vector<float>> residuals;  // [layer][position * hidden + i]
 };
 
-Outputs run(const Model& model, const std::vector<std::int32_t>& tokens, KvType kv = KvType::f32) {
+Outputs run(const Model& model, const std::vector<std::int32_t>& tokens, KvType kv = KvType::f32,
+            tunvord::kernels::ThreadPool* pool = nullptr) {
     const auto& c = model.config();
     KvCache cache(model.kv_shape(), 4, kv);
     Sequence sequence;
-    auto scratch = model.make_scratch();
+    auto scratch = model.make_scratch(pool);
     Outputs r;
     r.logits.resize(tokens.size() * c.vocab);
     r.residuals.assign(c.layers, std::vector<float>(tokens.size() * c.hidden));
@@ -153,6 +155,34 @@ TEST_F(TinyModel, MatchesTransformersOnEverySequence) {
                 const float* want = ref.hidden.data() + ((l + 1) * n + p) * c.hidden;
                 const float* have = got.residuals[l].data() + p * c.hidden;
                 EXPECT_GE(cosine(have, want, c.hidden), 0.99999) << "layer " << l << " position " << p;
+            }
+        }
+    }
+}
+
+// Splitting the work over threads gives the same bits as running on one, for any thread count,
+// with either KV type and both weight files.
+TEST_F(TinyModel, AnyThreadCountGivesTheSameBits) {
+    const Reference ref = reference(3);  // 70 tokens: three KV blocks
+    auto q8 = tunvord::gguf::File(open_fixture("tiny-qwen3-q8_0.gguf"));
+    auto q8_model = Model::load(q8, 128);
+    ASSERT_TRUE(q8_model);
+    for (const Model* model : std::array<const Model*, 2>{model_, &*q8_model}) {
+        for (KvType kv : {KvType::f32, KvType::f16}) {
+            const Outputs one = run(*model, ref.tokens, kv);
+            for (std::size_t threads : {2U, 3U, 4U, 7U}) {
+                for (bool spin : {true, false}) {
+                    tunvord::kernels::ThreadPool pool(threads, spin);
+                    const Outputs many = run(*model, ref.tokens, kv, &pool);
+                    ASSERT_EQ(0, std::memcmp(one.logits.data(), many.logits.data(),
+                                             one.logits.size() * sizeof(float)))
+                        << threads << " threads";
+                    for (std::size_t l = 0; l < one.residuals.size(); ++l) {
+                        ASSERT_EQ(0, std::memcmp(one.residuals[l].data(), many.residuals[l].data(),
+                                                 one.residuals[l].size() * sizeof(float)))
+                            << threads << " threads, layer " << l;
+                    }
+                }
             }
         }
     }
