@@ -158,6 +158,27 @@ jobs:
           sudo sysctl -w vm.mmap_rnd_bits=28
           .cache/toolchain/cmake/bin/cmake --workflow --preset clang-tsan
 
+  # The Raspberry Pi 3's core: an aarch64 build whose tests run under QEMU emulating a Cortex-A53,
+  # so an instruction the A53 lacks fails here rather than on the Pi.
+  a53:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - name: Cross compiler and QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends g++-14-aarch64-linux-gnu qemu-user
+      - name: Pinned tools
+        run: python3 scripts/toolchain.py fetch cmake ninja
+      - name: Configure, build and test under the emulated Cortex-A53
+        run: .cache/toolchain/cmake/bin/cmake --workflow --preset a53-qemu
+
   arm:
     runs-on: ubuntu-24.04-arm
     steps:
@@ -195,7 +216,7 @@ jobs:
 
   ci-summary:
     if: always()
-    needs: [lint, python, build, tsan, arm, toolchains]
+    needs: [lint, python, build, tsan, a53, arm, toolchains]
     runs-on: ubuntu-24.04
     steps:
       - name: Every required job passed

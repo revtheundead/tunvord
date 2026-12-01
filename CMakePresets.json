@@ -49,6 +49,16 @@
       }
     },
     {
+      "name": "a53-qemu",
+      "displayName": "Cortex-A53 check: aarch64 GCC 14, tests under QEMU emulating a Cortex-A53",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-gcc-qemu.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TUNVORD_BUILD_BENCH": "OFF"
+      }
+    },
+    {
       "name": "gcc-release",
       "displayName": "GCC 14, optimised, for correctness runs on real models",
       "inherits": "gcc-debug",
@@ -63,6 +73,7 @@
     { "name": "clang-debug", "configurePreset": "clang-debug" },
     { "name": "clang-asan", "configurePreset": "clang-asan" },
     { "name": "clang-tsan", "configurePreset": "clang-tsan" },
+    { "name": "a53-qemu", "configurePreset": "a53-qemu" },
     { "name": "gcc-release", "configurePreset": "gcc-release" }
   ],
   "testPresets": [
@@ -82,6 +93,13 @@
       "execution": { "noTestsAction": "error" },
       "filter": { "exclude": { "name": "^Gguf\\.EveryTruncationIsAnErrorNotACrash$" } },
       "environment": { "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1" }
+    },
+    {
+      "name": "a53-qemu",
+      "configurePreset": "a53-qemu",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "timeout": 600 },
+      "filter": { "exclude": { "name": "^Gguf\\.EveryTruncationIsAnErrorNotACrash$" } }
     }
   ],
   "workflowPresets": [
@@ -115,6 +133,14 @@
         { "type": "configure", "name": "clang-tsan" },
         { "type": "build", "name": "clang-tsan" },
         { "type": "test", "name": "clang-tsan" }
+      ]
+    },
+    {
+      "name": "a53-qemu",
+      "steps": [
+        { "type": "configure", "name": "a53-qemu" },
+        { "type": "build", "name": "a53-qemu" },
+        { "type": "test", "name": "a53-qemu" }
       ]
     }
   ]

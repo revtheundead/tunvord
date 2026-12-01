@@ -14,6 +14,8 @@ Pinned in `cmake/toolchain.json`, fetched and checked by `scripts/toolchain.py` 
 | `zig` | 0.17.1 | MIT | fallback static musl compiler (`zig c++`) | [ziglang.org index](https://ziglang.org/download/index.json) |
 | `llama_cpp` | v1.1.0, commit `171527522610996f5f0acf12334e185156ca8f44` | MIT | offline model tool only, never linked: its converter writes the BF16 base GGUF and its quantiser the ladder | [GitHub release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0), source archive pinned by SHA-256, checked 2026-12-01 |
 | `gcc-14` | Ubuntu 24.04 package | GPL-3.0-or-later WITH GCC-exception-3.1 | GCC test lane, CI only | Ubuntu 24.04 runner image |
+| `g++-14-aarch64-linux-gnu` | Ubuntu 24.04 package | GPL-3.0-or-later WITH GCC-exception-3.1 | cross compiler for the Cortex-A53 check, CI and local builds only | Ubuntu 24.04 archive |
+| `qemu-user` | Ubuntu 24.04 package (8.2) | GPL-2.0-only | runs the Cortex-A53 check's tests on x86-64, emulating a Cortex-A53 | Ubuntu 24.04 archive |
 
 The LLVM tarball's `ld.lld` links against `libxml2.so.2`, which Ubuntu 24.04 provides and newer distributions may not. Local builds therefore run in an `ubuntu:24.04` container, like CI.
 
