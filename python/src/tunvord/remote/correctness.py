@@ -50,7 +50,8 @@ MOUNT = Path("/vol")
 MEMORY_MIB = {"qwen3-0_6b": 12 * 1024, "qwen3-1_7b": 20 * 1024}
 
 CORES = 8  # physical cores, two vCPUs each; one window per core
-SHARD_TIMEOUT_S = 40 * 60
+# Per model: about 1.5 times the expected container time, which also bounds a runaway run's cost.
+SHARD_TIMEOUT_S = {"qwen3-0_6b": 40 * 60, "qwen3-1_7b": 35 * 60}
 VERIFY_TIMEOUT_S = 15 * 60
 
 # Standard (preemptible) rates from modal.com/pricing, read 2026-12-01, no region selected.
@@ -144,7 +145,13 @@ def verify(expected: list[tuple[str, int, str]]) -> list[str]:
     return problems
 
 
-@app.function(cpu=float(CORES), memory=MEMORY_MIB["qwen3-0_6b"], timeout=SHARD_TIMEOUT_S, volumes={str(MOUNT): volume})
+# The defaults here are 0.6B's; check() sets each model's memory and timeout with with_options.
+@app.function(
+    cpu=float(CORES),
+    memory=MEMORY_MIB["qwen3-0_6b"],
+    timeout=SHARD_TIMEOUT_S["qwen3-0_6b"],
+    volumes={str(MOUNT): volume},
+)
 def run_shard(model_key: str, textset: TextSet, seed: int, indices: list[int]) -> dict[str, Any]:
     import importlib
 
@@ -267,7 +274,7 @@ def check(
     shards = shard_windows(windows)
     n = len(shards)
     started = time.monotonic()
-    runner: Any = run_shard.with_options(memory=MEMORY_MIB[model])  # pyright: ignore[reportUnknownMemberType]
+    runner: Any = run_shard.with_options(memory=MEMORY_MIB[model], timeout=SHARD_TIMEOUT_S[model])  # pyright: ignore[reportUnknownMemberType]
     results = list(runner.map([model] * n, [textset] * n, [seed] * n, shards))
     report = Report()
     for r in results:

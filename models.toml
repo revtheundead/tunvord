@@ -57,6 +57,13 @@ command = "convert_hf_to_gguf.py <snapshot> --outtype bf16"
 size = 1509347264
 sha256 = "b3314af73afc08afe683ff7772c536df84aa2970ab4ed0202976652151cf6bac"
 
+[gguf.qwen3-1_7b-bf16]
+from = "reference.qwen3-1_7b"
+tool = "llama_cpp v1.1.0"
+command = "convert_hf_to_gguf.py <snapshot> --outtype bf16"
+size = 4069679104
+sha256 = "6a0966555c4c867e1e52fca5fb7fbbddd858f27d9a6f00f8fa09f336e93ebd88"
+
 # The correctness text set: public-domain books from Project Gutenberg, read as token windows.
 # Each run draws `per_book` windows of `window` tokens from each book at offsets set by its
 # seed. Files are pinned by size and sha256 (fetched 2026-12-01 from the PGLAF mirror, as
