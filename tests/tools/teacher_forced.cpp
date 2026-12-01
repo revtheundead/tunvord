@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <string>
 #include <vector>
 
@@ -18,13 +19,11 @@
 namespace {
 
 int fail(const std::string& message) {
-    std::fprintf(stderr, "teacher_forced: %s\n", message.c_str());
+    (void)std::fprintf(stderr, "teacher_forced: %s\n", message.c_str());
     return 1;
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     if (argc < 4 || argc > 5) {
         return fail("usage: teacher_forced MODEL.gguf TOKENS.gguf OUT.bin [f32|f16]");
     }
@@ -79,7 +78,7 @@ int main(int argc, char** argv) {
         };
         auto ok = model->forward(cache, sequence, tokens, logits, scratch, hook);
         if (!ok) {
-            std::fclose(out);
+            (void)std::fclose(out);  // already failing; the first error is the one reported
             return fail(ok.error().message);
         }
         tunvord::model::release(cache, sequence);
@@ -87,10 +86,23 @@ int main(int argc, char** argv) {
             std::fwrite(logits.data(), sizeof(float), logits.size(), out) == logits.size() &&
             std::fwrite(residuals.data(), sizeof(float), residuals.size(), out) == residuals.size();
         if (!written) {
-            std::fclose(out);
+            (void)std::fclose(out);  // already failing; the first error is the one reported
             return fail("write to " + args[2] + " failed");
         }
-        std::fprintf(stderr, "sequence of %zu tokens done\n", tokens.size());
+        (void)std::fprintf(stderr, "sequence of %zu tokens done\n", tokens.size());
     }
     return std::fclose(out) == 0 ? 0 : fail("closing " + args[2] + " failed");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        (void)std::fprintf(stderr, "teacher_forced: %s\n", e.what());
+    } catch (...) {
+        (void)std::fprintf(stderr, "teacher_forced: unknown error\n");
+    }
+    return 1;
 }
