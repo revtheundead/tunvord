@@ -15,6 +15,7 @@
 
 #include "tunvord/runtime/cpu.hpp"
 #include "tunvord/runtime/engine.hpp"
+#include "tunvord/runtime/memory.hpp"
 #include "tunvord/server/server.hpp"
 #include "tunvord/version.hpp"
 
@@ -36,8 +37,9 @@ Serves the model over an OpenAI-compatible HTTP API.
                            repeatable (also TUNVORD_ALLOWED_HOSTS, comma-separated)
   --thinking on|off        whether thinking is on when a request doesn't say (default off)
   --reasoning-field NAME   reasoning_content (default) or reasoning
-  --ctx-size N             positions per request, prompt plus reply (default 4096)
-  --max-streams N          requests generating at once (default 4)
+  --ctx-size N             positions per request, prompt plus reply (default 4096, or less
+                           to fit the memory there is)
+  --max-streams N          requests generating at once (default 4, or fewer to fit)
   --max-queue N            requests waiting to start; more get 429 (default 16)
   --kv-tokens N            positions in the KV cache (default max-streams x ctx-size)
   --kv-type f16|f32        KV cache precision (default f16)
@@ -180,6 +182,9 @@ int serve(std::span<const std::string_view> args) {
             return usage_error(std::string(name) + " must be a whole number");
         }
     }
+    if (eo.context < 2 || eo.max_streams == 0) {
+        return usage_error("--ctx-size must be at least 2 and --max-streams at least 1");
+    }
     if (flags.get("--threads")) {
         if (eo.threads == 0) {
             return usage_error("--threads must be at least 1");
@@ -278,6 +283,40 @@ int serve(std::span<const std::string_view> args) {
     sigaddset(&signals, SIGINT);
     sigaddset(&signals, SIGTERM);
     pthread_sigmask(SIG_BLOCK, &signals, nullptr);
+
+    // Fit the KV cache and streams into the memory there is, or refuse with the numbers.
+    runtime::MemoryAsk ask;
+    if (flags.get("--ctx-size")) {
+        ask.context = eo.context;
+    }
+    if (flags.get("--max-streams")) {
+        ask.streams = eo.max_streams;
+    }
+    if (flags.get("--kv-tokens")) {
+        ask.kv_tokens = eo.kv_tokens;
+    }
+    auto needs = runtime::model_needs(*model_path, eo.kv_type == model::KvType::f32 ? 4 : 2);
+    if (!needs) {
+        log.log(server::LogLevel::error, "model.load_failed", {{"error", needs.error().message}});
+        return 1;
+    }
+    const auto limit = runtime::memory_limit();
+    auto plan = runtime::plan_memory(*needs, ask, limit);
+    if (!plan) {
+        log.log(server::LogLevel::error, "memory.too_small", {{"error", plan.error().message}});
+        return 1;
+    }
+    eo.context = plan->context;
+    eo.max_streams = plan->streams;
+    eo.kv_tokens = plan->kv_tokens;
+    log.log(limit ? server::LogLevel::info : server::LogLevel::warn, "memory.plan",
+            {{"context", plan->context},
+             {"streams", plan->streams},
+             {"kv_tokens", plan->kv_tokens},
+             {"kv_mib", plan->kv_bytes >> 20U},
+             {"limit_mib", limit ? limit->bytes >> 20U : 0},
+             {"limit_from", limit ? limit->source : "none"},
+             {"why", plan->reason}});
 
     const auto load_start = std::chrono::steady_clock::now();
     auto engine = runtime::Engine::open(*model_path, eo);
