@@ -2,7 +2,7 @@
 
 A C++ inference engine for CPUs (x86-64 and Arm64) that you can see inside and steer, with monitors whose false-alarm rates are calibrated.
 
-**Status: scaffold.** The repository layout, build, tests and CI are in place. There is no engine code yet, so nothing here runs a model.
+**Status: early development.** The scalar engine runs Qwen3 GGUF files and serves them over an OpenAI-compatible API. Its numerics match Hugging Face transformers. There are no releases yet, no SIMD kernels, and none of the monitors or the viewer.
 
 ## Building
 
@@ -13,7 +13,31 @@ python3 scripts/toolchain.py fetch cmake ninja llvm
 .cache/toolchain/cmake/bin/cmake --workflow --preset clang-debug
 ```
 
-Presets: `gcc-debug` (GCC 14), `clang-debug` (the pinned LLVM Clang with libc++), and `clang-asan` (Clang with AddressSanitizer and UndefinedBehaviorSanitizer). Each workflow preset configures, builds and runs the tests.
+Presets: `gcc-debug` (GCC 14), `clang-debug` (the pinned LLVM Clang with libc++), `clang-asan` (Clang with AddressSanitizer and UndefinedBehaviorSanitizer), `clang-tsan` (Clang with ThreadSanitizer) and `a53-qemu` (an aarch64 cross build whose tests run under QEMU emulating a Cortex-A53, the Raspberry Pi 3's core; it needs Ubuntu's `g++-14-aarch64-linux-gnu` and `qemu-user`). Each workflow preset configures, builds and runs the tests. `gcc-release` builds an optimised binary.
+
+## Serving a model
+
+```bash
+build/gcc-release/src/cli/tunvord serve --model qwen3-0_6b-bf16.gguf --port 8080
+```
+
+`tunvord serve --help` lists the options. The server listens on 127.0.0.1 by default. To listen beyond this machine you need an API key, from `--api-key-file` or `TUNVORD_API_KEY`, or the explicit `--insecure-no-auth`. Every request's `Host` must be a localhost name, an IP address, or a name given with `--allowed-host`, so a web page can't reach the server through DNS rebinding.
+
+Endpoints:
+
+- `POST /v1/chat/completions` and `POST /v1/completions`, whole or streamed (server-sent events ending with `data: [DONE]`);
+- `GET /v1/models`, which lists the server's limits;
+- `POST /tokenize`, `POST /detokenize` and `GET /health`.
+
+A request field that changes the output but isn't supported yet, such as `tools` or `response_format`, gets a 400 that names it. Fields that are ignored are listed in the `x-tunvord-ignored` response header.
+
+Thinking is off by default. Turn it on per request with `chat_template_kwargs.enable_thinking` or `reasoning_effort`, or for the server with `--thinking on`. The reasoning comes back in `reasoning_content`, or in `reasoning` with `--reasoning-field reasoning`. `thinking_token_budget` (or `reasoning_budget_tokens`) caps it, and when the budget runs out the engine closes the thinking block itself.
+
+### Special tokens: chat and raw completions differ
+
+On `/v1/chat/completions`, text inside messages is always ordinary text. A message that contains `<|im_start|>`, `<|im_end|>`, `<think>` or any other special token's text is tokenized as those characters, never as the special token. Only the chat template itself can write special tokens. So a user can't forge a system turn or close their own message by typing the markers. This guarantee covers the chat endpoint only.
+
+On `/v1/completions` the prompt is raw text that the caller writes in full, and **special tokens written in it are parsed as special tokens**, as llama.cpp and vLLM do. Don't build a prompt for this endpoint by pasting untrusted text into a template: use the chat endpoint for that. `/tokenize` treats special-token text as ordinary text unless the request sets `parse_special: true`.
 
 ## Python tools
 
