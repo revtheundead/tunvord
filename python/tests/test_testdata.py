@@ -28,6 +28,8 @@ def test_every_fixture_is_listed():
         "tokenizer-tiny-cases.gguf",
         "tokenizer-qwen3-cases.gguf",
         "template-cases.gguf",
+        "pr-slice-tiny.gguf",
+        "pr-slice-qwen3-0_6b.gguf",
     }
 
 
@@ -79,3 +81,10 @@ def test_the_template_cases_hold_the_current_corpus():
     inputs = [json.loads(bytes(field.parts[i]).decode("utf-8")) for i in field.data]
     want = [{k: v for k, v in case.items() if k != "benign"} for case in corpus()]
     assert inputs == want, "template-cases.gguf is stale: run python -m tunvord.reference.template_cases"
+
+
+def test_the_tiny_pr_slice_is_current(tmp_path):
+    from tunvord.reference.pr_slice import run_tiny
+
+    fresh = run_tiny(FIXTURES, tmp_path / "pr-slice-tiny.gguf")
+    assert fresh.read_bytes() == (FIXTURES / "pr-slice-tiny.gguf").read_bytes()

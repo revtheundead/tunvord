@@ -37,3 +37,18 @@ set_tests_properties(Cli.Version PROPERTIES PASS_REGULAR_EXPRESSION "^tunvord ${
 add_executable(teacher_forced tools/teacher_forced.cpp)
 target_link_libraries(teacher_forced PRIVATE tunvord::model)
 tunvord_apply_warnings(teacher_forced)
+
+# The PR slice's checker (tunvord.reference.pr_slice writes its references). CI runs it on
+# Qwen3-0.6B; here it runs on the tiny model, so every job tests the checker itself.
+add_executable(pr_slice tools/pr_slice.cpp)
+target_link_libraries(pr_slice PRIVATE tunvord::model)
+tunvord_apply_warnings(pr_slice)
+add_test(NAME PrSlice.TinyModelPassesItsSlice
+         COMMAND pr_slice "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tiny-qwen3-bf16.gguf"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/pr-slice-tiny.gguf" 2)
+set_tests_properties(PrSlice.TinyModelPassesItsSlice PROPERTIES PASS_REGULAR_EXPRESSION "\"passed\": true")
+# And it must fail when the numbers are off: the Q8_0 file is up to about 0.5 away in the top 20.
+add_test(NAME PrSlice.AQuantisedModelFailsTheBf16Slice
+         COMMAND pr_slice "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tiny-qwen3-q8_0.gguf"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/pr-slice-tiny.gguf" 2)
+set_tests_properties(PrSlice.AQuantisedModelFailsTheBf16Slice PROPERTIES PASS_REGULAR_EXPRESSION "\"passed\": false")

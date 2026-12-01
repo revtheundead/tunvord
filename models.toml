@@ -57,6 +57,16 @@ command = "convert_hf_to_gguf.py <snapshot> --outtype bf16"
 size = 1509347264
 sha256 = "b3314af73afc08afe683ff7772c536df84aa2970ab4ed0202976652151cf6bac"
 
+# The same model written by our own converter (python -m tunvord.reference.convert) for CI's PR
+# slice: the same tensors byte for byte, without llama.cpp's second copy of the tied output
+# matrix, and the same logits from the engine.
+[gguf.qwen3-0_6b-bf16-ci]
+from = "reference.qwen3-0_6b"
+tool = "tunvord.reference.convert (gguf 0.19.0)"
+command = "python -m tunvord.reference.convert --model qwen3-0_6b"
+size = 1198181920
+sha256 = "eae65f6a75600d490c41c1ee0fc5d2715ead762298eb883428cf731410a1c0dd"
+
 [gguf.qwen3-1_7b-bf16]
 from = "reference.qwen3-1_7b"
 tool = "llama_cpp v1.1.0"
