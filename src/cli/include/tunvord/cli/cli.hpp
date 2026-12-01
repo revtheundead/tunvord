@@ -1,13 +1,15 @@
 #pragma once
 
+#include <span>
 #include <string_view>
 
 // The command-line interface behind the tunvord executable.
-// Scaffold only: the library exists so the build, the layering check and the tests are in
-// place before any engine code arrives.
+//
+//   tunvord --version
+//   tunvord serve --model FILE.gguf [options]   (tunvord serve --help lists them)
 namespace tunvord::cli {
 
-// The library's name, used by the smoke test to prove it builds and links.
-[[nodiscard]] std::string_view library_name() noexcept;
+// Runs the command in `args` (without the program name) and returns the exit code.
+[[nodiscard]] int run(std::span<const std::string_view> args);
 
 }  // namespace tunvord::cli

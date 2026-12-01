@@ -1,17 +1,16 @@
 #include <cstdio>
+#include <exception>
 #include <string_view>
+#include <vector>
 
 #include "tunvord/cli/cli.hpp"
-#include "tunvord/version.hpp"
 
 int main(int argc, char** argv) {
-    if (argc == 2 && std::string_view{argv[1]} == "--version") {
-        const int written =
-            std::printf("tunvord %.*s\n", static_cast<int>(tunvord::version.size()), tunvord::version.data());
-        return written < 0 ? 1 : 0;
+    try {
+        const std::vector<std::string_view> args(argv + 1, argv + argc);
+        return tunvord::cli::run(args);
+    } catch (const std::exception& e) {
+        (void)std::fprintf(stderr, "tunvord: %s\n", e.what());
+        return 1;
     }
-    static_cast<void>(std::fputs(
-        "tunvord: no commands yet. The engine arrives in later milestones.\nUsage: tunvord --version\n",
-        stderr));
-    return 2;
 }

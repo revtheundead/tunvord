@@ -1,0 +1,26 @@
+#include "tunvord/cli/cli.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string_view>
+#include <vector>
+
+namespace {
+
+int run(std::vector<std::string_view> args) { return tunvord::cli::run(args); }
+
+TEST(Cli, UsageErrorsExitWithTwo) {
+    EXPECT_EQ(run({}), 2);
+    EXPECT_EQ(run({"frobnicate"}), 2);
+    EXPECT_EQ(run({"serve"}), 2);                                   // --model is required
+    EXPECT_EQ(run({"serve", "--model"}), 2);                        // with no value
+    EXPECT_EQ(run({"serve", "--model", "m.gguf", "--nope"}), 2);    // unknown option
+    EXPECT_EQ(run({"serve", "--model=m.gguf", "--port", "x"}), 2);  // not a number
+    EXPECT_EQ(run({"serve", "--model=m.gguf", "--port=70000"}), 2);
+    EXPECT_EQ(run({"serve", "--model=m.gguf", "--thinking=maybe"}), 2);
+    EXPECT_EQ(run({"serve", "--model=m.gguf", "--kv-type", "q8"}), 2);
+}
+
+TEST(Cli, HelpExitsWithZero) { EXPECT_EQ(run({"serve", "--help"}), 0); }
+
+}  // namespace
