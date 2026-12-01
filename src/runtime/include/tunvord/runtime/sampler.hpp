@@ -64,6 +64,10 @@ class Sampler {
     [[nodiscard]] Sampled sample(const SamplingParams& params, std::span<const float> logits,
                                  std::span<const std::int32_t> prompt, std::span<const std::int32_t> output,
                                  std::uint64_t index, std::size_t top_logprobs);
+    // The logprob and top list for a token chosen some other way, such as the `</think>` the
+    // engine inserts when a thinking budget runs out.
+    [[nodiscard]] Sampled describe(std::span<const float> logits, std::int32_t token,
+                                   std::size_t top_logprobs);
 
   private:
     std::vector<float> work_;

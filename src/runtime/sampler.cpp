@@ -183,10 +183,16 @@ Sampled Sampler::sample(const SamplingParams& p, std::span<const float> logits,
         }
     }
 
+    return describe(logits, chosen, top_logprobs);
+}
+
+Sampled Sampler::describe(std::span<const float> logits, std::int32_t token, std::size_t top_logprobs) {
+    const std::size_t vocab = logits.size();
+    order_.resize(vocab);
     Sampled result;
-    result.token = chosen;
+    result.token = token;
     const LogSoftmax raw(logits);
-    result.logprob = raw.at(logits[static_cast<std::size_t>(chosen)]);
+    result.logprob = raw.at(logits[static_cast<std::size_t>(token)]);
     if (top_logprobs > 0) {
         // The most likely tokens under the raw logits, not the adjusted ones.
         const std::size_t n = std::min(top_logprobs, vocab);
