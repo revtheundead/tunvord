@@ -1,13 +1,108 @@
 #pragma once
 
-#include <string_view>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <span>
+#include <string>
+#include <vector>
 
-// The configurable decoder and its named hook sites.
-// Scaffold only: the library exists so the build, the layering check and the tests are in
-// place before any engine code arrives.
+#include "tunvord/gguf/gguf.hpp"
+#include "tunvord/kernels/kernels.hpp"
+#include "tunvord/model/kv_cache.hpp"
+
+// The decoder: a Qwen3-shaped transformer read from a GGUF file. Each block is pre-norm
+// attention with grouped-query heads, per-head RMSNorm on queries and keys, and NEOX rotary
+// embeddings, then a SwiGLU MLP; the output matrix may be tied to the embeddings.
+//
+// Weights are views into the mapped file; only the small norm vectors are copied to float.
+// The forward pass runs one token at a time through every layer, so a token's result is the
+// same whether it arrives alone or in a long prompt.
 namespace tunvord::model {
 
-// The library's name, used by the smoke test to prove it builds and links.
-[[nodiscard]] std::string_view library_name() noexcept;
+struct Error {
+    std::string message;
+};
+
+struct Config {
+    std::string architecture;
+    std::size_t vocab = 0;
+    std::size_t hidden = 0;
+    std::size_t ffn = 0;
+    std::size_t layers = 0;
+    std::size_t heads = 0;
+    std::size_t kv_heads = 0;
+    std::size_t head_dim = 0;
+    std::size_t context = 0;
+    double rope_theta = 0;
+    float rms_eps = 0;
+
+    [[nodiscard]] static std::expected<Config, Error> read(const gguf::File& file);
+};
+
+struct Layer {
+    std::vector<float> attn_norm;
+    std::vector<float> q_norm;
+    std::vector<float> k_norm;
+    std::vector<float> ffn_norm;
+    kernels::Matrix q;
+    kernels::Matrix k;
+    kernels::Matrix v;
+    kernels::Matrix o;
+    kernels::Matrix gate;
+    kernels::Matrix up;
+    kernels::Matrix down;
+};
+
+// Called with the residual stream of each token after each layer (hook site
+// blocks.{layer}.hook_resid_post), for tests and, later, the observe layer.
+using ResidualHook =
+    std::function<void(std::size_t layer, std::size_t position, std::span<const float> residual)>;
+
+// Per-request working memory, allocated once and reused for every token.
+struct Scratch {
+    std::vector<float> x, h, q, k, v, attn, out, gate, up;
+    std::vector<std::byte> quantized;
+};
+
+class Model {
+  public:
+    // Reads the config and finds every tensor, checking names, shapes and that the architecture
+    // is one tunvord runs. `file` must outlive the Model.
+    [[nodiscard]] static std::expected<Model, Error> load(const gguf::File& file, std::size_t max_positions);
+
+    [[nodiscard]] const Config& config() const noexcept { return config_; }
+    [[nodiscard]] KvShape kv_shape() const noexcept {
+        return {config_.layers, config_.kv_heads, config_.head_dim};
+    }
+    [[nodiscard]] Scratch make_scratch() const;
+
+    // Runs `tokens` at positions sequence.length onwards, storing their keys and values in the
+    // sequence's blocks (taking new blocks from the cache as needed). Writes vocab logits for
+    // each token to `logits` if it holds tokens.size() * vocab floats, or for the last token only
+    // if it holds vocab floats.
+    [[nodiscard]] std::expected<void, Error> forward(KvCache& cache, Sequence& sequence,
+                                                     std::span<const std::int32_t> tokens,
+                                                     std::span<float> logits, Scratch& scratch,
+                                                     const ResidualHook& hook = {}) const;
+
+  private:
+    Model() = default;
+    void forward_token(KvCache& cache, const Sequence& sequence, std::size_t position, std::int32_t token,
+                       float* logits, Scratch& scratch, const ResidualHook& hook) const;
+    void matvec(const kernels::Matrix& w, std::span<const float> x, std::span<float> y,
+                Scratch& scratch) const;
+    template <typename T>
+    void attend(const KvCache& cache, const Sequence& sequence, std::size_t layer, std::size_t position,
+                Scratch& scratch) const;
+
+    Config config_;
+    kernels::Matrix embed_;
+    kernels::Matrix output_;
+    std::vector<float> output_norm_;
+    std::vector<Layer> layers_;
+    kernels::RopeTable rope_;
+};
 
 }  // namespace tunvord::model

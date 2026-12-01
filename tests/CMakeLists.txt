@@ -13,6 +13,8 @@ foreach(area kernels gguf tokenizer chat model observe intervene monitor runtime
 endforeach()
 # The kernel tests read their fixture through the GGUF reader.
 target_link_libraries(kernels_tests PRIVATE tunvord::gguf)
+# The model tests read the tiny model and its reference through the GGUF reader.
+target_link_libraries(model_tests PRIVATE tunvord::gguf)
 
 # The C++23 feature test is plain C++ with its own main, so the Alpine and zig lanes can
 # compile it directly without CMake or GoogleTest.
