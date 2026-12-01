@@ -158,6 +158,67 @@ jobs:
           sudo sysctl -w vm.mmap_rnd_bits=28
           .cache/toolchain/cmake/bin/cmake --workflow --preset clang-tsan
 
+  # The PR slice: Qwen3-0.6B over 20 windows of 64 tokens against a committed top-20 reference
+  # (top-1 agreement and the top 20 logits). On pushes to main and on pull requests that touch
+  # the numerics. The model is built once per pin by our converter and cached.
+  pr-slice:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Does this change touch the numerics?
+        id: touched
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -qE '^(src/(kernels|gguf|model)/|tests/tools/pr_slice.cpp|tests/fixtures/pr-slice-|python/src/tunvord/reference/(convert|pr_slice).py|models.toml|cmake/|CMakeLists.txt|CMakePresets.json|\.github/workflows/ci.yml)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.touched.outputs.run == 'true'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - if: steps.touched.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - if: steps.touched.outputs.run == 'true'
+        id: model-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .cache/ci-models
+          key: pr-slice-model-${{ hashFiles('models.toml', 'python/src/tunvord/reference/convert.py', 'uv.lock') }}
+      - name: Model (downloaded and converted on a cache miss)
+        if: steps.touched.outputs.run == 'true' && steps.model-cache.outputs.cache-hit != 'true'
+        run: |
+          uv sync --locked
+          uv run --no-sync python -m tunvord.reference.convert --model qwen3-0_6b --cache .cache/hf-files --out .cache/ci-models/qwen3-0_6b-bf16.gguf
+          rm -r .cache/hf-files
+      - name: Check the model against its pin
+        if: steps.touched.outputs.run == 'true'
+        run: |
+          want=$(python3 -c "import tomllib; print(tomllib.load(open('models.toml', 'rb'))['gguf']['qwen3-0_6b-bf16-ci']['sha256'])")
+          echo "$want  .cache/ci-models/qwen3-0_6b-bf16.gguf" | sha256sum --check
+      - name: Pinned tools
+        if: steps.touched.outputs.run == 'true'
+        run: python3 scripts/toolchain.py fetch cmake ninja
+      - name: Build the checker
+        if: steps.touched.outputs.run == 'true'
+        run: |
+          .cache/toolchain/cmake/bin/cmake --preset gcc-release
+          .cache/toolchain/cmake/bin/cmake --build --preset gcc-release --target pr_slice
+      - name: Run the slice
+        if: steps.touched.outputs.run == 'true'
+        run: build/gcc-release/tests/pr_slice .cache/ci-models/qwen3-0_6b-bf16.gguf tests/fixtures/pr-slice-qwen3-0_6b.gguf "$(nproc)"
+
   # The Raspberry Pi 3's core: an aarch64 build whose tests run under QEMU emulating a Cortex-A53,
   # so an instruction the A53 lacks fails here rather than on the Pi.
   a53:
@@ -216,7 +277,7 @@ jobs:
 
   ci-summary:
     if: always()
-    needs: [lint, python, build, tsan, a53, arm, toolchains]
+    needs: [lint, python, build, tsan, pr-slice, a53, arm, toolchains]
     runs-on: ubuntu-24.04
     steps:
       - name: Every required job passed
