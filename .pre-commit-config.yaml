@@ -1,7 +1,7 @@
 # Fast hooks, seconds per commit. Install with: uv run pre-commit install
 # The tools come from uv.lock, so the hooks use the same pinned versions as CI.
-# docs/ holds byte-checked copies that must not be reformatted.
-exclude: ^docs/
+# docs/ holds byte-checked copies, and tests/fuzz/corpus/ exact fuzzer inputs; neither is reformatted.
+exclude: ^(docs/|tests/fuzz/corpus/)
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
