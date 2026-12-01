@@ -13,6 +13,8 @@ foreach(area kernels gguf tokenizer chat model observe intervene monitor runtime
 endforeach()
 # The kernel tests read their fixture through the GGUF reader.
 target_link_libraries(kernels_tests PRIVATE tunvord::gguf)
+# The template tests read the transformers reference cases through the GGUF reader.
+target_link_libraries(chat_tests PRIVATE tunvord::gguf)
 # The tokenizer tests read vocabularies from GGUF files through the model library.
 target_link_libraries(tokenizer_tests PRIVATE tunvord::model)
 # The model tests read the tiny model and its reference through the GGUF reader.

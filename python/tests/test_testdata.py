@@ -27,6 +27,7 @@ def test_every_fixture_is_listed():
         "tiny-qwen3-reference.gguf",
         "tokenizer-tiny-cases.gguf",
         "tokenizer-qwen3-cases.gguf",
+        "template-cases.gguf",
     }
 
 
@@ -67,3 +68,14 @@ def test_the_tokenizer_cases_hold_the_current_corpus(name):
     field = gguf.GGUFReader(str(FIXTURES / name)).fields["cases.text"]
     texts = [bytes(field.parts[i]).decode("utf-8") for i in field.data]
     assert texts == corpus(), f"{name} is stale: run python -m tunvord.reference.tokenizer_cases"
+
+
+def test_the_template_cases_hold_the_current_corpus():
+    import gguf
+
+    from tunvord.reference.template_cases import corpus
+
+    field = gguf.GGUFReader(str(FIXTURES / "template-cases.gguf")).fields["cases.input"]
+    inputs = [json.loads(bytes(field.parts[i]).decode("utf-8")) for i in field.data]
+    want = [{k: v for k, v in case.items() if k != "benign"} for case in corpus()]
+    assert inputs == want, "template-cases.gguf is stale: run python -m tunvord.reference.template_cases"

@@ -16,6 +16,19 @@ licence = "Apache-2.0"
 "tokenizer_config.json" = { size = 9732, sha256 = "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101" }
 "vocab.json" = { size = 2776833, sha256 = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" }
 
+# Tokenizer and chat template only: the second family the template interpreter is checked
+# against. Pinned 2026-12-01; these are plain git files, so each was also checked against its
+# git blob id from the Hugging Face API.
+[reference.qwen2_5-0_5b-instruct]
+repo = "Qwen/Qwen2.5-0.5B-Instruct"
+revision = "7ae557604adf67be50417f59c2c2f167def9a775"
+licence = "Apache-2.0"
+
+[reference.qwen2_5-0_5b-instruct.files]
+"config.json" = { size = 659, sha256 = "18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45" }
+"tokenizer.json" = { size = 7031645, sha256 = "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539" }
+"tokenizer_config.json" = { size = 7305, sha256 = "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583" }
+
 # GGUF files made locally from the pinned reference weights with the offline tools in
 # cmake/toolchain.json. Each is checked by size and sha256 like the downloads.
 
