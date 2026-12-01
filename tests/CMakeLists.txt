@@ -19,6 +19,8 @@ target_link_libraries(chat_tests PRIVATE tunvord::gguf)
 target_link_libraries(tokenizer_tests PRIVATE tunvord::model)
 # The model tests read the tiny model and its reference through the GGUF reader.
 target_link_libraries(model_tests PRIVATE tunvord::gguf)
+# The server tests talk to a real listener through cpp-httplib's client.
+target_link_libraries(server_tests PRIVATE tunvord_httplib)
 
 # The C++23 feature test is plain C++ with its own main, so the Alpine and zig lanes can
 # compile it directly without CMake or GoogleTest.
