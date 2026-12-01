@@ -13,7 +13,7 @@ python3 scripts/toolchain.py fetch cmake ninja llvm
 .cache/toolchain/cmake/bin/cmake --workflow --preset clang-debug
 ```
 
-Presets: `gcc-debug` (GCC 14), `clang-debug` (the pinned LLVM Clang with libc++), `clang-asan` (Clang with AddressSanitizer and UndefinedBehaviorSanitizer), `clang-tsan` (Clang with ThreadSanitizer) and `a53-qemu` (an aarch64 cross build whose tests run under QEMU emulating a Cortex-A53, the Raspberry Pi 3's core; it needs Ubuntu's `g++-14-aarch64-linux-gnu` and `qemu-user`). Each workflow preset configures, builds and runs the tests. `gcc-release` builds an optimised binary.
+Presets: `gcc-debug` (GCC 14), `clang-debug` (the pinned LLVM Clang with libc++), `clang-asan` (Clang with AddressSanitizer and UndefinedBehaviorSanitizer), `clang-tsan` (Clang with ThreadSanitizer), `clang-fuzz` (the libFuzzer targets; `scripts/fuzz_smoke.sh` runs them) and `a53-qemu` (an aarch64 cross build whose tests run under QEMU emulating a Cortex-A53, the Raspberry Pi 3's core; it needs Ubuntu's `g++-14-aarch64-linux-gnu` and `qemu-user`). Each workflow preset configures, builds and runs the tests. `gcc-release` builds an optimised binary.
 
 ## Getting and serving a model
 
