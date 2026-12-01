@@ -1,12 +1,15 @@
 FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
-# One smoke test per area: the library builds, links and sits at its level.
+# One test binary per area, from every *_test.cpp in tests/unit/<area>/. Tests read the
+# committed fixtures (python -m tunvord.testdata) from TUNVORD_FIXTURES.
 foreach(area kernels gguf tokenizer chat model observe intervene monitor runtime server cli)
-  add_executable(${area}_smoke_test unit/${area}/${area}_smoke_test.cpp)
-  target_link_libraries(${area}_smoke_test PRIVATE tunvord::${area} GTest::gtest_main)
-  tunvord_apply_warnings(${area}_smoke_test)
-  gtest_discover_tests(${area}_smoke_test DISCOVERY_MODE PRE_TEST)
+  file(GLOB area_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unit/${area}/*_test.cpp")
+  add_executable(${area}_tests ${area_tests})
+  target_link_libraries(${area}_tests PRIVATE tunvord::${area} GTest::gtest_main)
+  target_compile_definitions(${area}_tests PRIVATE TUNVORD_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+  tunvord_apply_warnings(${area}_tests)
+  gtest_discover_tests(${area}_tests DISCOVERY_MODE PRE_TEST)
 endforeach()
 
 # The C++23 feature test is plain C++ with its own main, so the Alpine and zig lanes can
