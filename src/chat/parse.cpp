@@ -126,7 +126,8 @@ std::expected<std::vector<Chunk>, Error> split(std::string_view source) {
                 --ws;
             }
             if (ws == 0 || src[ws - 1] == '\n') {
-                text.resize(text.size() - (start - ws));
+                // A `-%}` before may already have stripped some or all of them from the text.
+                text.resize(text.size() - std::min(text.size(), start - ws));
             }
         }
         if (!text.empty()) {

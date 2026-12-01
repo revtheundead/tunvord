@@ -47,6 +47,11 @@ TEST(Template, LstripBlocksDropsIndentationBeforeABlockTag) {
     EXPECT_EQ(render("a\n  x {% if true %}b{% endif %}"), "a\n  x b");  // not at the start of a line
     EXPECT_EQ(render("a\n    {{ 'b' }}"), "a\n    b");                  // not before an output tag
     EXPECT_EQ(render("a\n    {%+ if true %}b{% endif %}"), "a\n    b");
+    // After a `-%}` has already stripped the indentation (found by the template fuzzer: the
+    // length went below zero). Expected values are Jinja's.
+    EXPECT_EQ(render("{% if true -%}\n  {% endif %}x"), "x");
+    EXPECT_EQ(render("{% if true -%}\n  y\n  {% endif %}"), "y\n");
+    EXPECT_EQ(render("{% if true -%}   {% endif %}x"), "x");
 }
 
 TEST(Template, OneTrailingNewlineIsDroppedAndCommentsVanish) {
