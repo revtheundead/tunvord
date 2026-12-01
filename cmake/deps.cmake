@@ -32,11 +32,18 @@ FetchContent_Declare(utf8proc
   URL_HASH SHA256=a393fbef160835fb315bc3e91ba8d86f7a73a7cec9e6198b6c60b848b498bfeb
   EXCLUDE_FROM_ALL SYSTEM)
 
-# The HTTP server (header-only), for the OpenAI API. TLS is off until `pull` pins Mbed TLS.
+# The HTTP server and client (header-only), for the OpenAI API and `tunvord pull`.
 # Its own CMake project is skipped (SOURCE_SUBDIR has no CMakeLists.txt): it would link OpenSSL,
 # zlib, Brotli or zstd whenever the build machine happens to have them.
 FetchContent_Declare(httplib
   URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.69.0.tar.gz
   URL_HASH SHA256=b3c60c5bc4c86dfa5b84281229d31c5ac975bc1b99707104fa912f9982e342f1
   SOURCE_SUBDIR header-only
+  EXCLUDE_FROM_ALL SYSTEM)
+
+# TLS for `tunvord pull` (and later the server), through cpp-httplib's Mbed TLS backend; also the
+# SHA-256 that checks model files. The 4.1 LTS line, supported to March 2029.
+FetchContent_Declare(mbedtls
+  URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2
+  URL_HASH SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
   EXCLUDE_FROM_ALL SYSTEM)

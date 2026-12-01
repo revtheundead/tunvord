@@ -1,10 +1,23 @@
 find_package(Threads REQUIRED)
 
-# cpp-httplib is one header; only server.cpp and the server tests include it.
+# Mbed TLS: static libraries only, no programs, tests or install rules.
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+set(DISABLE_PACKAGE_CONFIG_AND_INSTALL ON CACHE BOOL "" FORCE)
+set(LINK_WITH_PTHREAD ON CACHE BOOL "" FORCE)
+set(TF_PSA_CRYPTO_USER_CONFIG_FILE "${PROJECT_SOURCE_DIR}/cmake/mbedtls/crypto_user_config.h" CACHE FILEPATH "" FORCE)
+FetchContent_MakeAvailable(mbedtls)
+
+# cpp-httplib is one header. Its classes change shape with the TLS backend, so the backend is
+# set here, once, for every file that includes it: the server, `tunvord pull` and the tests.
 FetchContent_MakeAvailable(httplib)
 add_library(tunvord_httplib INTERFACE)
 target_include_directories(tunvord_httplib SYSTEM INTERFACE "${httplib_SOURCE_DIR}")
-target_link_libraries(tunvord_httplib INTERFACE Threads::Threads)
+target_compile_definitions(tunvord_httplib INTERFACE CPPHTTPLIB_MBEDTLS_SUPPORT)
+target_link_libraries(tunvord_httplib INTERFACE mbedtls mbedx509 tfpsacrypto Threads::Threads)
 
 tunvord_add_library(server DEPENDS runtime)
 target_link_libraries(tunvord_server PRIVATE tunvord_httplib)
