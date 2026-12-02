@@ -1,10 +1,10 @@
 """Which CI jobs a change needs, from the paths it touches.
 
-    python3 .github/scripts/changes.py BASE HEAD >> "$GITHUB_OUTPUT"
+    python3 .github/scripts/changes.py BASE HEAD [--pull-request] >> "$GITHUB_OUTPUT"
 
 Prints code=, tsan=, slice= and fuzz= as true or false. `code` (builds, clang-tidy, Arm) is
 false only when every changed path is documentation. With no BASE, or one that isn't an ancestor
-of HEAD, everything runs. Standard library only.
+of HEAD, everything runs. A pull request always runs the slice. Standard library only.
 """
 
 import re
@@ -26,12 +26,13 @@ GROUPS = {
 }
 
 
-def needed(paths: list[str] | None) -> dict[str, bool]:
+def needed(paths: list[str] | None, pull_request: bool = False) -> dict[str, bool]:
     """The jobs to run; None means the change isn't known, so all of them."""
     if paths is None:
         return {"code": True} | {name: True for name in GROUPS}
     code = any(not DOCS.match(p) for p in paths)
-    return {"code": code} | {name: any(g.match(p) for p in paths) for name, g in GROUPS.items()}
+    jobs = {"code": code} | {name: any(g.match(p) for p in paths) for name, g in GROUPS.items()}
+    return jobs | {"slice": True} if pull_request else jobs
 
 
 def changed_paths(base: str, head: str) -> list[str] | None:
@@ -46,7 +47,8 @@ def changed_paths(base: str, head: str) -> list[str] | None:
 
 def main() -> int:
     base, head = sys.argv[1], sys.argv[2]
-    for name, run in needed(changed_paths(base, head)).items():
+    jobs = needed(changed_paths(base, head), pull_request="--pull-request" in sys.argv[3:])
+    for name, run in jobs.items():
         print(f"{name}={'true' if run else 'false'}")
     return 0
 

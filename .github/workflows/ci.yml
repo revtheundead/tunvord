@@ -43,7 +43,7 @@ jobs:
           if [ -z "$base" ]; then
             base=$(gh run list --workflow ci.yml --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
           fi
-          python3 .github/scripts/changes.py "$base" HEAD | tee -a "$GITHUB_OUTPUT"
+          python3 .github/scripts/changes.py "$base" HEAD ${PR_BASE:+--pull-request} | tee -a "$GITHUB_OUTPUT"
 
   lint:
     needs: changes
@@ -180,7 +180,7 @@ jobs:
 
   # The PR slice: Qwen3-0.6B over 20 windows of 64 tokens against a committed top-20 reference
   # (top-1 agreement and the top 20 logits), and the hash of every logit's bits, which the scalar
-  # kernels gave, so a SIMD kernel that changes any bit fails. On pushes to main and on pull requests that touch
+  # kernels gave, so a SIMD kernel that changes any bit fails. On every pull request, and on pushes to main that touch
   # the numerics. The model is built once per pin by our converter and cached.
   pr-slice:
     needs: changes

@@ -28,6 +28,15 @@ def test_paths_choose_the_jobs(paths, want):
     assert changes.needed(paths) == want
 
 
+def test_a_pull_request_always_runs_the_slice():
+    assert changes.needed(["docs/x.md"], pull_request=True) == {
+        "code": False,
+        "tsan": False,
+        "slice": True,
+        "fuzz": False,
+    }
+
+
 def test_an_unknown_base_runs_everything():
     assert changes.changed_paths("", "HEAD") is None
     assert changes.changed_paths("0" * 40, "HEAD") is None

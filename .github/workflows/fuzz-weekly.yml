@@ -1,0 +1,45 @@
+name: fuzz-weekly
+
+# Every libFuzzer target for 5 minutes from its committed seeds, once a week and by hand. A crash
+# prints its input in base64 in the log. CI also runs each target for 20 s when a parser changes.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - name: LLVM cache key
+        id: llvm
+        run: echo "key=llvm-${{ runner.os }}-${{ runner.arch }}-$(python3 scripts/toolchain.py cache-key llvm)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/toolchain/llvm
+            .cache/toolchain/llvm.stamp
+          key: ${{ steps.llvm.outputs.key }}
+      - name: Pinned tools
+        run: |
+          python3 scripts/toolchain.py fetch cmake ninja llvm
+          rm -f .cache/downloads/LLVM-*
+      - name: Build the targets
+        run: |
+          .cache/toolchain/cmake/bin/cmake --preset clang-fuzz
+          .cache/toolchain/cmake/bin/cmake --build --preset clang-fuzz
+      - name: Fuzz for 5 minutes per target
+        run: scripts/fuzz_smoke.sh 300
