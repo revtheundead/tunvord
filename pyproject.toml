@@ -60,7 +60,7 @@ explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests", "export"]
-pythonpath = ["export", "scripts"]
+pythonpath = ["export", "scripts", ".github/scripts"]
 addopts = ["-ra", "--strict-markers"]
 markers = ["reference: needs the [reference] extra and downloads Qwen3-0.6B"]
 
