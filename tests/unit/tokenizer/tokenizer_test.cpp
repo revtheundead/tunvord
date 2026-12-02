@@ -65,9 +65,9 @@ void expect_cases_match(const Tokenizer& tokenizer, const std::string& cases_pat
         const std::string text(texts[i]);
         const std::string n = std::to_string(i);
         EXPECT_EQ(tokenizer.encode(text, Specials::parse).value(), ids(cases, "cases." + n + ".parse"))
-            << "case " << i << ": " << text;
+            << "case " << i << ": " << text.substr(0, 200);
         EXPECT_EQ(tokenizer.encode(text, Specials::as_text).value(), ids(cases, "cases." + n + ".as_text"))
-            << "case " << i << ": " << text;
+            << "case " << i << ": " << text.substr(0, 200);
     }
 }
 
@@ -83,6 +83,17 @@ TEST(Tokenizer, Qwen3VocabularyMatchesHuggingFaceOnTheCorpus) {
         GTEST_SKIP() << "set TUNVORD_QWEN3_GGUF to a Qwen3 GGUF to run this";
     }
     expect_cases_match(tokenizer_from(path), std::string(kFixtures) + "/tokenizer-qwen3-cases.gguf");
+}
+
+// Real text: whole books in five languages, composed and decomposed, and code. Point
+// TUNVORD_QWEN3_REAL_CASES at the file `tunvord.reference.tokenizer_cases --real` writes.
+TEST(Tokenizer, Qwen3VocabularyMatchesHuggingFaceOnRealText) {
+    const char* model = std::getenv("TUNVORD_QWEN3_GGUF");        // NOLINT(concurrency-mt-unsafe): read once
+    const char* cases = std::getenv("TUNVORD_QWEN3_REAL_CASES");  // NOLINT(concurrency-mt-unsafe): read once
+    if (model == nullptr || cases == nullptr) {
+        GTEST_SKIP() << "set TUNVORD_QWEN3_GGUF and TUNVORD_QWEN3_REAL_CASES to run this";
+    }
+    expect_cases_match(tokenizer_from(model), cases);
 }
 
 TEST(Tokenizer, DecodingGivesBackTheNormalisedText) {

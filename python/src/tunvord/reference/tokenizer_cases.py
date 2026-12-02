@@ -11,17 +11,26 @@ corpus texts and, per text, the ids in two modes:
 
 The tiny tokenizer is Qwen3's tokenizer.json with the tiny model's vocabulary swapped in, so
 every other setting (normaliser, pre-tokenizer, decoder) is the same.
+
+    uv run --extra reference python -m tunvord.reference.tokenizer_cases --real .cache/tokenizer-real.gguf
+
+writes Qwen3's ids for real text instead: the pinned books of the correctness text set, whole, as
+they are and fully decomposed (NFD, so accents are split and the normaliser has work),
+and this repository's own C++ and Python as code. The books are never committed, so neither is it.
 """
 
 import copy
 import importlib
 import json
+import subprocess
 import sys
+import unicodedata
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from tunvord.reference import check_file, load_model
+from tunvord.reference.textset import body, fetch, load_textset
 
 QWEN3_TOKENIZER = "tokenizer.json"
 
@@ -80,6 +89,33 @@ def write_cases(path: Path, texts: list[str], parse: list[list[int]], as_text: l
     w.close()
 
 
+def pieces(text: str, size: int) -> list[str]:
+    """The text in parts of about `size` characters, cut after a newline."""
+    out: list[str] = []
+    start = 0
+    while start < len(text):
+        end = text.find("\n", start + size)
+        end = len(text) if end < 0 else end + 1
+        out.append(text[start:end])
+        start = end
+    return out
+
+
+def real_texts(models_toml: Path, books: Path) -> list[str]:
+    textset = load_textset(models_toml)
+    paths = fetch(textset, books)
+    texts: list[str] = []
+    for book in textset.books:
+        text = body(paths[book.key].read_bytes(), book.encoding)
+        for form in (text, unicodedata.normalize("NFD", text)):
+            texts += pieces(form, 20000)
+    listed = subprocess.run(
+        ["git", "ls-files", "src/*.cpp", "src/*.hpp", "python/*.py"], capture_output=True, text=True, check=True
+    )
+    texts += [Path(name).read_text(encoding="utf-8") for name in listed.stdout.split()]
+    return [t for t in texts if t]
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
@@ -87,9 +123,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--models", type=Path, default=Path("models.toml"))
     parser.add_argument("--cache", type=Path, default=Path(".cache/hf"))
     parser.add_argument("--out", type=Path, default=Path("tests/fixtures"))
+    parser.add_argument("--real", type=Path, default=None, help="write ids for real text to this file instead")
+    parser.add_argument("--books", type=Path, default=Path(".cache/books"))
     args = parser.parse_args(argv)
     texts = corpus()
     qwen3 = qwen3_tokenizer_json(args.models, args.cache)
+    if args.real is not None:
+        texts = real_texts(args.models, args.books)
+        parse, as_text = ids_for(qwen3, texts)
+        write_cases(args.real, texts, parse, as_text)
+        print(f"wrote {args.real}: {len(texts)} texts, {sum(map(len, texts))} characters, {sum(map(len, parse))} ids")
+        return 0
     for name, tokenizer_json in (("tiny", tiny_tokenizer_json(qwen3)), ("qwen3", qwen3)):
         parse, as_text = ids_for(tokenizer_json, texts)
         path = args.out / f"tokenizer-{name}-cases.gguf"
