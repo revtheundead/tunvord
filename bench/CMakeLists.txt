@@ -3,7 +3,7 @@ set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(benchmark)
 
-add_executable(tunvord_bench skeleton_bench.cpp)
+add_executable(tunvord_bench skeleton_bench.cpp q8_0_bench.cpp)
 target_link_libraries(tunvord_bench PRIVATE tunvord::kernels benchmark::benchmark_main)
 tunvord_apply_warnings(tunvord_bench)
 

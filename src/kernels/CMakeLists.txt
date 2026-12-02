@@ -2,6 +2,6 @@ find_package(Threads REQUIRED)
 
 tunvord_add_library(kernels)
 target_link_libraries(tunvord_kernels PUBLIC Threads::Threads)
-# Every kernel here is a scalar reference: no auto-vectorisation, so each sum runs in the
-# written order (SIMD tables, when they arrive, live in their own files with their own flags).
+# No auto-vectorisation, so each scalar reference sums in the written order. SIMD kernels are
+# written out in their own files (neon.cpp: Armv8.0-A, empty on other architectures).
 tunvord_reference_numerics(tunvord_kernels)

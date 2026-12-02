@@ -1,0 +1,26 @@
+name: kernel-bench
+
+# Started by hand: times the Q8_0 kernel against its scalar reference on GitHub's Arm runner, in
+# a release build. Shared-runner times are for reading, never compared or gated on in CI.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Pinned tools
+        run: python3 scripts/toolchain.py fetch cmake ninja
+      - name: Build
+        run: |
+          .cache/toolchain/cmake/bin/cmake --preset gcc-release -DTUNVORD_BUILD_BENCH=ON
+          .cache/toolchain/cmake/bin/cmake --build --preset gcc-release --target tunvord_bench
+      - name: Run
+        run: |
+          lscpu
+          build/gcc-release/bench/tunvord_bench --benchmark_filter=Q8_0 --benchmark_repetitions=5 --benchmark_min_time=1s
