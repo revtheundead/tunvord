@@ -179,7 +179,8 @@ jobs:
           .cache/toolchain/cmake/bin/cmake --workflow --preset clang-tsan
 
   # The PR slice: Qwen3-0.6B over 20 windows of 64 tokens against a committed top-20 reference
-  # (top-1 agreement and the top 20 logits). On pushes to main and on pull requests that touch
+  # (top-1 agreement and the top 20 logits), and the hash of every logit's bits, which the scalar
+  # kernels gave, so a SIMD kernel that changes any bit fails. On pushes to main and on pull requests that touch
   # the numerics. The model is built once per pin by our converter and cached.
   pr-slice:
     needs: changes
@@ -221,7 +222,7 @@ jobs:
           .cache/toolchain/cmake/bin/cmake --preset gcc-release
           .cache/toolchain/cmake/bin/cmake --build --preset gcc-release --target pr_slice
       - name: Run the slice
-        run: build/gcc-release/tests/pr_slice .cache/ci-models/qwen3-0_6b-bf16.gguf tests/fixtures/pr-slice-qwen3-0_6b.gguf "$(nproc)"
+        run: build/gcc-release/tests/pr_slice .cache/ci-models/qwen3-0_6b-bf16.gguf tests/fixtures/pr-slice-qwen3-0_6b.gguf "$(nproc)" auto "$(cat tests/fixtures/pr-slice-qwen3-0_6b.logits-hash)"
 
   # Fuzz smoke: every libFuzzer target for 20 s from its committed seeds, on pushes to main and
   # on pull requests that touch a parser that reads outside input.

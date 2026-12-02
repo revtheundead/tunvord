@@ -1,14 +1,19 @@
 // The PR slice: runs a model over the token windows of a committed slice reference and checks two
 // correctness bars against it (tunvord.reference.pr_slice writes the reference).
 //
-//     pr_slice MODEL.gguf SLICE.gguf [THREADS]
+//     pr_slice MODEL.gguf SLICE.gguf [THREADS [ISA [LOGITS_HASH]]]
 //
 // Per position the reference holds Hugging Face's top 20 token ids and logits and the logsumexp.
 // The bars: the engine's most likely token is Hugging Face's wherever Hugging Face's lead over
 // its second token is at least 1e-3 (closer positions are near-ties, counted and reported), and
 // every one of the 20 logits is within 0.05. The logsumexp difference is reported too. Prints a
 // JSON summary; exits 1 if a bar fails.
+//
+// ISA is scalar, avx2, neon or auto (the default). Every logit's bits go into a hash (FNV-1a, 64
+// bits), which is the same for every instruction set; with LOGITS_HASH given, another hash fails.
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -18,6 +23,7 @@
 #include <vector>
 
 #include "tunvord/gguf/gguf.hpp"
+#include "tunvord/kernels/kernels.hpp"
 #include "tunvord/kernels/thread_pool.hpp"
 #include "tunvord/model/model.hpp"
 
@@ -42,11 +48,18 @@ std::vector<float> floats(const tunvord::gguf::File& file, const std::string& na
 }
 
 int run(int argc, char** argv) {
-    if (argc < 3 || argc > 4) {
-        return fail("usage: pr_slice MODEL.gguf SLICE.gguf [THREADS]");
+    if (argc < 3 || argc > 6) {
+        return fail("usage: pr_slice MODEL.gguf SLICE.gguf [THREADS [ISA [LOGITS_HASH]]]");
     }
     const std::size_t threads =
-        argc == 4 ? std::stoul(argv[3]) : std::max<std::size_t>(std::thread::hardware_concurrency(), 1);
+        argc >= 4 ? std::stoul(argv[3]) : std::max<std::size_t>(std::thread::hardware_concurrency(), 1);
+    const std::string isa_arg = argc >= 5 ? argv[4] : "auto";
+    if (isa_arg != "auto") {
+        const auto isa = tunvord::kernels::isa_from_name(isa_arg);
+        if (!isa || !tunvord::kernels::set_isa(*isa)) {
+            return fail("this CPU doesn't have " + isa_arg);
+        }
+    }
     auto model_file = tunvord::gguf::File::open(argv[1]);
     auto slice = tunvord::gguf::File::open(argv[2]);
     if (!model_file || !slice) {
@@ -83,6 +96,7 @@ int run(int argc, char** argv) {
     double max_diff = 0;
     double max_lse_diff = 0;
     std::string max_diff_at;
+    std::uint64_t hash = 0xcbf29ce484222325U;
     for (std::uint64_t s = 0; s < *sequences; ++s) {
         const auto& seq = tokens[s];
         const auto top_ids = floats(*slice, "top_ids." + std::to_string(s));
@@ -94,6 +108,12 @@ int run(int argc, char** argv) {
             return fail(ok.error().message);
         }
         tunvord::model::release(cache, sequence);
+        for (const float logit : logits) {
+            const auto bits = std::bit_cast<std::uint32_t>(logit);
+            for (unsigned shift = 0; shift < 32; shift += 8) {
+                hash = (hash ^ ((bits >> shift) & 0xFFU)) * 0x100000001b3U;
+            }
+        }
         for (std::size_t p = 0; p < seq.size(); ++p) {
             const float* have = logits.data() + p * vocab;
             const float* want_ids = top_ids.data() + p * *top;
@@ -125,14 +145,19 @@ int run(int argc, char** argv) {
             ++positions;
         }
     }
-    const bool passed = misses.empty() && max_diff <= kMaxLogitDiff;
+    std::array<char, 17> hash_text{};
+    (void)std::snprintf(hash_text.data(), hash_text.size(), "%016llx", static_cast<unsigned long long>(hash));
+    const bool same_bits = argc < 6 || std::string(argv[5]) == hash_text.data();
+    const bool passed = misses.empty() && max_diff <= kMaxLogitDiff && same_bits;
     (void)std::printf(
         "{\"passed\": %s, \"positions\": %zu, \"near_ties\": %zu, \"near_tie_flips\": %zu, \"top1_misses\": "
         "%zu, "
         "\"max_top20_logit_diff\": %.6g, \"max_diff_at\": \"%s\", \"max_logsumexp_diff\": %.6g, \"threads\": "
-        "%zu}\n",
+        "%zu, \"isa\": \"%s\", \"logits_hash\": \"%s\", \"same_bits\": %s}\n",
         passed ? "true" : "false", positions, near_ties, near_tie_flips, misses.size(), max_diff,
-        max_diff_at.c_str(), max_lse_diff, threads);
+        max_diff_at.c_str(), max_lse_diff, threads,
+        tunvord::kernels::isa_name(tunvord::kernels::active_isa()), hash_text.data(),
+        same_bits ? "true" : "false");
     for (const auto& m : misses) {
         (void)std::fprintf(stderr, "top-1 miss at %s\n", m.c_str());
     }
