@@ -2,7 +2,7 @@
 
 A C++ inference engine for CPUs (x86-64 and Arm64) that you can see inside and steer, with monitors whose false-alarm rates are calibrated.
 
-**Status: early development.** The engine runs Qwen3 GGUF files and serves them over an OpenAI-compatible API. Its numerics match Hugging Face transformers. Q8_0 and BF16 matrix products have AVX2 and NEON kernels, bit-identical to the scalar reference (`--isa scalar` runs the reference). There are no releases yet, and none of the monitors or the viewer.
+**Status: early development.** The engine runs Qwen3 GGUF files and serves them over an OpenAI-compatible API. Its numerics match Hugging Face transformers. Q8_0, Q6_K, Q4_K and BF16 matrix products have AVX2 and NEON kernels, bit-identical to the scalar reference (`--isa scalar` runs the reference). There are no releases yet, and none of the monitors or the viewer.
 
 ## Building
 

@@ -10,10 +10,18 @@ namespace {
 
 constexpr Table kScalar{};
 #if defined(__x86_64__)
-constexpr Table kAvx2{.isa = Isa::avx2, .q8_0_rows = q8_0_rows_avx2, .bf16_rows = bf16_rows_avx2};
+constexpr Table kAvx2{.isa = Isa::avx2,
+                      .q8_0_rows = q8_0_rows_avx2,
+                      .q4_k_rows = q4_k_rows_avx2,
+                      .q6_k_rows = q6_k_rows_avx2,
+                      .bf16_rows = bf16_rows_avx2};
 #endif
 #if defined(__aarch64__)
-constexpr Table kNeon{.isa = Isa::neon, .q8_0_rows = q8_0_rows_neon, .bf16_rows = bf16_rows_neon};
+constexpr Table kNeon{.isa = Isa::neon,
+                      .q8_0_rows = q8_0_rows_neon,
+                      .q4_k_rows = q4_k_rows_neon,
+                      .q6_k_rows = q6_k_rows_neon,
+                      .bf16_rows = bf16_rows_neon};
 #endif
 
 // The table for an instruction set, or null if this CPU doesn't have it.

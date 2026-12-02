@@ -1,6 +1,7 @@
 // Every SIMD kernel gives the same bits as its scalar reference. The kernels, checked through
 // matvec_rows on each instruction set this CPU has: q8_0_rows_avx2, q8_0_rows_neon,
-// bf16_rows_avx2, bf16_rows_neon. dot_row is always the scalar reference.
+// bf16_rows_avx2, bf16_rows_neon, q4_k_rows_avx2, q4_k_rows_neon, q6_k_rows_avx2,
+// q6_k_rows_neon. dot_row is always the scalar reference.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -58,8 +59,9 @@ void expect_same_bits(const k::Matrix& m, const float* x, const std::byte* xq,
     }
 }
 
-std::vector<std::byte> bytes_of(const std::vector<k::BlockQ8_0>& blocks) {
-    std::vector<std::byte> out(blocks.size() * sizeof(k::BlockQ8_0));
+template <typename Block>
+std::vector<std::byte> bytes_of(const std::vector<Block>& blocks) {
+    std::vector<std::byte> out(blocks.size() * sizeof(Block));
     std::memcpy(out.data(), blocks.data(), out.size());
     return out;
 }
@@ -118,6 +120,75 @@ TEST_F(Simd, Bf16MatchesScalarReference) {
                              std::to_string(cols) + " cols, " + std::to_string(rows) + " rows");
         }
     }
+}
+
+// A Q8_K activation row. Extreme: every value -128, the largest sums there are.
+std::vector<std::byte> q8_k_row(std::mt19937& rng, std::size_t blocks, bool extreme) {
+    std::uniform_int_distribution<int> value(-128, 127);
+    std::uniform_int_distribution<int> exponent(-30, 10);
+    std::vector<k::BlockQ8_K> out(blocks);
+    for (auto& block : out) {
+        block.d = std::ldexp(1.0F + static_cast<float>(value(rng) + 128) / 300.0F, exponent(rng));
+        for (std::size_t i = 0; i < k::kQK_K; ++i) {
+            block.qs[i] = static_cast<std::int8_t>(extreme ? -128 : value(rng));
+        }
+        for (std::size_t g = 0; g < block.bsums.size(); ++g) {
+            int sum = 0;
+            for (std::size_t i = 0; i < 16; ++i) {
+                sum += block.qs[16 * g + i];
+            }
+            block.bsums[g] = static_cast<std::int16_t>(sum);
+        }
+    }
+    return bytes_of(out);
+}
+
+// Random bytes in every field, so every scale and value pattern turns up, and half-precision
+// scales of either sign. Extreme rounds set every bit, or every scale to its largest magnitude.
+template <typename Block>
+std::vector<Block> k_blocks(std::mt19937& rng, std::size_t count, int round) {
+    std::uniform_int_distribution<int> byte(0, 255);
+    std::uniform_int_distribution<int> scale(1, 0x7BFF);
+    std::vector<Block> out(count);
+    for (auto& block : out) {
+        std::array<std::uint8_t, sizeof(Block)> raw{};
+        for (auto& b : raw) {
+            b = static_cast<std::uint8_t>(round == 0 ? 0xFF : round == 1 ? 0x00 : byte(rng));
+        }
+        std::memcpy(&block, raw.data(), sizeof(Block));
+        if constexpr (requires { block.qh; }) {
+            if (round <= 1) {
+                block.scales.fill(round == 0 ? 127 : -128);
+            }
+        }
+        const int sign = round % 2 == 1 ? (byte(rng) & 1) << 15 : 0;
+        block.d = static_cast<std::uint16_t>(scale(rng) | sign);
+        if constexpr (requires { block.dmin; }) {
+            block.dmin = static_cast<std::uint16_t>(scale(rng));
+        }
+    }
+    return out;
+}
+
+template <typename Block>
+void expect_k_quant_matches(k::WeightType type, const std::vector<k::Isa>& isas) {
+    std::mt19937 rng(13);  // NOLINT(bugprone-random-generator-seed,cert-msc51-cpp): reproducible
+    for (std::size_t blocks = 1; blocks <= 20; ++blocks) {
+        for (int round = 0; round < 50; ++round) {
+            const auto wb = bytes_of(k_blocks<Block>(rng, 3 * blocks, round));
+            const auto ab = q8_k_row(rng, blocks, round < 2);
+            expect_same_bits({type, wb.data(), 3, blocks * k::kQK_K}, nullptr, ab.data(), isas,
+                             std::to_string(blocks) + " blocks, round " + std::to_string(round));
+        }
+    }
+}
+
+TEST_F(Simd, Q4_KMatchesScalarReference) {
+    expect_k_quant_matches<k::BlockQ4_K>(k::WeightType::q4_k, isas());
+}
+
+TEST_F(Simd, Q6_KMatchesScalarReference) {
+    expect_k_quant_matches<k::BlockQ6_K>(k::WeightType::q6_k, isas());
 }
 
 TEST_F(Simd, TheBestInstructionSetIsTheDefaultAndNamesRoundTrip) {

@@ -391,8 +391,12 @@ void matvec_rows(const Matrix& w, const float* x, const std::byte* xq, float* y,
                  std::size_t end) {
     const std::size_t stride = row_bytes(w.type, w.cols);
     const Table& table = active_table();
-    if (w.type == WeightType::q8_0 && table.q8_0_rows != nullptr) {
-        table.q8_0_rows(w.data + begin * stride, stride, xq, w.cols, y + begin, end - begin);
+    const QuantRows quant = w.type == WeightType::q8_0   ? table.q8_0_rows
+                            : w.type == WeightType::q4_k ? table.q4_k_rows
+                            : w.type == WeightType::q6_k ? table.q6_k_rows
+                                                         : nullptr;
+    if (quant != nullptr) {
+        quant(w.data + begin * stride, stride, xq, w.cols, y + begin, end - begin);
         return;
     }
     if (w.type == WeightType::bf16 && table.bf16_rows != nullptr) {

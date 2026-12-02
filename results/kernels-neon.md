@@ -6,6 +6,8 @@ Armv8.0-A NEON without the dot-product instructions, so they run on the Raspberr
 |---|---|---|
 | `q8_0_rows_neon` | `matvec_rows` for Q8_0 | `Simd.Q8_0MatchesScalarReference`: 1 to 40 blocks, 50 rounds of random values and scales, 3 rows each, and the largest possible sums, compared bit for bit |
 | `bf16_rows_neon` | `matvec_rows` for BF16 | `Simd.Bf16MatchesScalarReference`: 1 to 70 columns by 1 to 9 rows, random bits including subnormals, compared bit for bit |
+| `q4_k_rows_neon` | `matvec_rows` for Q4_K | `Simd.Q4_KMatchesScalarReference`: 20 block counts, 50 rounds of random bytes, 3 rows each, and the largest possible sums, compared bit for bit |
+| `q6_k_rows_neon` | `matvec_rows` for Q6_K | `Simd.Q6_KMatchesScalarReference`: the same |
 
 `TinyModel.EveryInstructionSetGivesTheSameBits` also compares a whole model's logits.
 
@@ -28,6 +30,10 @@ Same runner, one thread, medians of 5 runs on 2026-12-02: kernel-bench run 46962
 |---|---|---|---|
 | 16 x 1024, fits in cache | 13.44 µs | 1.693 µs | 7.9x |
 | 3072 x 1024, 6.3 MB | 2,585 µs | 375.3 µs | 6.9x |
+
+## Speed: Q4_K and Q6_K
+
+**Not measured yet.**
 
 ## The Raspberry Pi 4
 

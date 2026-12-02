@@ -48,12 +48,49 @@ std::vector<std::byte> bf16_values(std::size_t count) {
     return out;
 }
 
+// Random bytes are valid blocks of any K-quant once the scales are finite halves.
+template <typename Block>
+std::vector<std::byte> k_blocks(std::size_t count) {
+    auto rng = generator();
+    std::uniform_int_distribution<int> value(0, 255);
+    std::vector<std::byte> out(count * sizeof(Block));
+    for (auto& b : out) {
+        b = static_cast<std::byte>(value(rng));
+    }
+    const std::uint16_t d = 0x1C00;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::memcpy(out.data() + i * sizeof(Block) + offsetof(Block, d), &d, sizeof d);
+        if constexpr (requires { Block::dmin; }) {
+            std::memcpy(out.data() + i * sizeof(Block) + offsetof(Block, dmin), &d, sizeof d);
+        }
+    }
+    return out;
+}
+
+std::vector<std::byte> weights(k::WeightType type, std::size_t values) {
+    switch (type) {
+        case k::WeightType::q8_0:
+            return q8_0_blocks(values / k::kQK);
+        case k::WeightType::q4_k:
+            return k_blocks<k::BlockQ4_K>(values / k::kQK_K);
+        case k::WeightType::q6_k:
+            return k_blocks<k::BlockQ6_K>(values / k::kQK_K);
+        default:
+            return bf16_values(values);
+    }
+}
+
 void run(benchmark::State& state, k::WeightType type, k::Isa isa) {
     const auto rows = static_cast<std::size_t>(state.range(0));
-    const bool q8 = type == k::WeightType::q8_0;
-    const auto w = q8 ? q8_0_blocks(rows * kCols / k::kQK) : bf16_values(rows * kCols);
-    const auto xq = q8_0_blocks(kCols / k::kQK);
-    const std::vector<float> x(kCols, 0.75F);
+    const auto w = weights(type, rows * kCols);
+    std::vector<float> x(kCols);
+    auto rng = generator();
+    std::uniform_real_distribution<float> value(-1.0F, 1.0F);
+    for (auto& v : x) {
+        v = value(rng);
+    }
+    std::vector<std::byte> xq(k::quantized_bytes(k::activation_format(type), kCols));
+    k::quantize_activations(k::activation_format(type), x, xq);
     const k::Matrix m{type, w.data(), rows, kCols};
     std::vector<float> y(rows);
     const k::Isa before = k::active_isa();
@@ -75,8 +112,16 @@ void BM_Q8_0Scalar(benchmark::State& state) { run(state, k::WeightType::q8_0, k:
 void BM_Q8_0Best(benchmark::State& state) { run(state, k::WeightType::q8_0, k::best_isa()); }
 void BM_Bf16Scalar(benchmark::State& state) { run(state, k::WeightType::bf16, k::Isa::scalar); }
 void BM_Bf16Best(benchmark::State& state) { run(state, k::WeightType::bf16, k::best_isa()); }
+void BM_Q4_KScalar(benchmark::State& state) { run(state, k::WeightType::q4_k, k::Isa::scalar); }
+void BM_Q4_KBest(benchmark::State& state) { run(state, k::WeightType::q4_k, k::best_isa()); }
+void BM_Q6_KScalar(benchmark::State& state) { run(state, k::WeightType::q6_k, k::Isa::scalar); }
+void BM_Q6_KBest(benchmark::State& state) { run(state, k::WeightType::q6_k, k::best_isa()); }
 BENCHMARK(BM_Q8_0Scalar)->Arg(16)->Arg(3072);
 BENCHMARK(BM_Q8_0Best)->Arg(16)->Arg(3072);
+BENCHMARK(BM_Q4_KScalar)->Arg(16)->Arg(3072);
+BENCHMARK(BM_Q4_KBest)->Arg(16)->Arg(3072);
+BENCHMARK(BM_Q6_KScalar)->Arg(16)->Arg(3072);
+BENCHMARK(BM_Q6_KBest)->Arg(16)->Arg(3072);
 BENCHMARK(BM_Bf16Scalar)->Arg(16)->Arg(3072);
 BENCHMARK(BM_Bf16Best)->Arg(16)->Arg(3072);
 
