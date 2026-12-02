@@ -177,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     snapshot = args.cache / pin.repo.replace("/", "--") / pin.revision
     for f in pin.files:
         download(f"https://huggingface.co/{pin.repo}/resolve/{pin.revision}/{f.name}", snapshot / f.name, f)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     convert(snapshot, args.out)
     print(args.out)
     return 0
