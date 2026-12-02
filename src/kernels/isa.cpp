@@ -1,0 +1,95 @@
+// Which kernel table runs: the best this CPU has, unless set_isa chose another.
+#include <array>
+#include <atomic>
+
+#include "tables.hpp"
+
+namespace tunvord::kernels {
+
+namespace {
+
+constexpr Table kScalar{};
+#if defined(__x86_64__)
+constexpr Table kAvx2{.isa = Isa::avx2, .q8_0_rows = q8_0_rows_avx2, .bf16_rows = bf16_rows_avx2};
+#endif
+#if defined(__aarch64__)
+constexpr Table kNeon{.isa = Isa::neon, .q8_0_rows = q8_0_rows_neon, .bf16_rows = bf16_rows_neon};
+#endif
+
+// The table for an instruction set, or null if this CPU doesn't have it.
+const Table* table(Isa isa) noexcept {
+    switch (isa) {
+        case Isa::scalar:
+            return &kScalar;
+        case Isa::avx2:
+#if defined(__x86_64__)
+            // These also check that the operating system saves the wide registers.
+            if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma") &&
+                __builtin_cpu_supports("f16c")) {
+                return &kAvx2;
+            }
+#endif
+            return nullptr;
+        case Isa::neon:
+#if defined(__aarch64__)
+            return &kNeon;  // part of every Armv8-A core
+#else
+            return nullptr;
+#endif
+    }
+    return nullptr;
+}
+
+const Table* best() noexcept {
+    for (const Isa isa : {Isa::avx2, Isa::neon}) {
+        if (const Table* t = table(isa)) {
+            return t;
+        }
+    }
+    return &kScalar;
+}
+
+std::atomic<const Table*>& active() noexcept {
+    static std::atomic<const Table*> current{best()};
+    return current;
+}
+
+}  // namespace
+
+const Table& active_table() noexcept { return *active().load(std::memory_order_relaxed); }
+
+Isa active_isa() noexcept { return active_table().isa; }
+
+Isa best_isa() noexcept { return best()->isa; }
+
+bool set_isa(Isa isa) noexcept {
+    const Table* t = table(isa);
+    if (t == nullptr) {
+        return false;
+    }
+    active().store(t, std::memory_order_relaxed);
+    return true;
+}
+
+const char* isa_name(Isa isa) noexcept {
+    switch (isa) {
+        case Isa::scalar:
+            return "scalar";
+        case Isa::avx2:
+            return "avx2";
+        case Isa::neon:
+            return "neon";
+    }
+    return "scalar";
+}
+
+std::optional<Isa> isa_from_name(std::string_view name) noexcept {
+    for (const Isa isa : {Isa::scalar, Isa::avx2, Isa::neon}) {
+        if (name == isa_name(isa)) {
+            return isa;
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace tunvord::kernels

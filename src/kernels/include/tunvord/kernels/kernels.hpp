@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "tunvord/kernels/numerics.hpp"
@@ -48,6 +50,18 @@ struct Matrix {
     std::size_t rows = 0;
     std::size_t cols = 0;
 };
+
+// The instruction sets kernels are written for. A CPU that lacks one can't select it.
+enum class Isa : std::uint8_t { scalar, avx2, neon };
+
+[[nodiscard]] const char* isa_name(Isa isa) noexcept;
+[[nodiscard]] std::optional<Isa> isa_from_name(std::string_view name) noexcept;
+[[nodiscard]] Isa best_isa() noexcept;
+// What matvec_rows uses now: best_isa() unless set_isa changed it.
+[[nodiscard]] Isa active_isa() noexcept;
+// Chooses the instruction set for the whole process, before any threads use the kernels. False,
+// changing nothing, if this CPU lacks it. The results are the same bits whichever is chosen.
+[[nodiscard]] bool set_isa(Isa isa) noexcept;
 
 // y[r] = dot(row r, x) for r in [begin, end): the unit of work handed to each thread.
 void matvec_rows(const Matrix& w, const float* x, const std::byte* xq, float* y, std::size_t begin,

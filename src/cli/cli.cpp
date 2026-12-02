@@ -22,6 +22,7 @@
 #include "tunvord/cli/catalog.hpp"
 #include "tunvord/cli/pull.hpp"
 #include "tunvord/cli/sha256.hpp"
+#include "tunvord/kernels/kernels.hpp"
 #include "tunvord/runtime/cpu.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/runtime/memory.hpp"
@@ -60,6 +61,8 @@ Serves the model over an OpenAI-compatible HTTP API.
   --threads N              compute threads (default: physical cores, capped by a cgroup CPU quota)
   --spin on|off            waiting compute threads spin briefly before sleeping
                            (default on, off under a CPU quota)
+  --isa NAME               scalar, avx2 or neon kernels (default: the best this CPU has);
+                           the results are the same bits
   --max-connections N      connection threads (default 32)
   --request-timeout S      seconds a request may take, queue included (default 600)
   --drain-timeout S        seconds running requests get to finish on SIGTERM (default 30)
@@ -167,6 +170,7 @@ int serve(std::span<const std::string_view> args) {
                                                      "--log-level",
                                                      "--threads",
                                                      "--spin",
+                                                     "--isa",
                                                      "--models-dir",
                                                      "--sha256"};
     auto parsed = parse_flags(args, kSwitches, kValued);
@@ -252,6 +256,15 @@ int serve(std::span<const std::string_view> args) {
             return usage_error("--spin must be on or off");
         }
         eo.spin = *v == "on";
+    }
+    if (auto v = flags.get("--isa")) {
+        const auto isa = kernels::isa_from_name(*v);
+        if (!isa) {
+            return usage_error("--isa must be scalar, avx2 or neon");
+        }
+        if (!kernels::set_isa(*isa)) {
+            return usage_error("this CPU doesn't have " + *v);
+        }
     }
     if (port > 65535) {
         return usage_error("--port must be at most 65535");
@@ -432,7 +445,8 @@ int serve(std::span<const std::string_view> args) {
              {"context", eo.context},
              {"threads", eo.threads},
              {"threads_from", threads_source},
-             {"spin", eo.spin}});
+             {"spin", eo.spin},
+             {"isa", kernels::isa_name(kernels::active_isa())}});
 
     std::thread waiter([&] {
         int sig = 0;

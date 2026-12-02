@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstring>
 
-#include "neon.hpp"
+#include "tables.hpp"
 #include "tunvord/kernels/blocks.hpp"
 #include "tunvord/kernels/kernels.hpp"
 
@@ -390,14 +390,15 @@ float dot_row(WeightType type, const std::byte* row, const float* x, const std::
 void matvec_rows(const Matrix& w, const float* x, const std::byte* xq, float* y, std::size_t begin,
                  std::size_t end) {
     const std::size_t stride = row_bytes(w.type, w.cols);
-#if defined(__aarch64__)
-    if (w.type == WeightType::q8_0) {
-        for (std::size_t r = begin; r < end; ++r) {
-            y[r] = dot_q8_0_neon(w.data + r * stride, xq, w.cols);
-        }
+    const Table& table = active_table();
+    if (w.type == WeightType::q8_0 && table.q8_0_rows != nullptr) {
+        table.q8_0_rows(w.data + begin * stride, stride, xq, w.cols, y + begin, end - begin);
         return;
     }
-#endif
+    if (w.type == WeightType::bf16 && table.bf16_rows != nullptr) {
+        table.bf16_rows(w.data + begin * stride, stride, x, w.cols, y + begin, end - begin);
+        return;
+    }
     for (std::size_t r = begin; r < end; ++r) {
         y[r] = dot_row(w.type, w.data + r * stride, x, xq, w.cols);
     }

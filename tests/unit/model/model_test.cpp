@@ -188,6 +188,30 @@ TEST_F(TinyModel, AnyThreadCountGivesTheSameBits) {
     }
 }
 
+// Every instruction set this CPU has gives the scalar kernels' bits, end to end.
+TEST_F(TinyModel, EveryInstructionSetGivesTheSameBits) {
+    namespace k = tunvord::kernels;
+    const Reference ref = reference(3);
+    auto q8 = tunvord::gguf::File(open_fixture("tiny-qwen3-q8_0.gguf"));
+    auto q8_model = Model::load(q8, 128);
+    ASSERT_TRUE(q8_model);
+    const k::Isa before = k::active_isa();
+    for (const Model* model : std::array<const Model*, 2>{model_, &*q8_model}) {
+        ASSERT_TRUE(k::set_isa(k::Isa::scalar));
+        const Outputs scalar = run(*model, ref.tokens, KvType::f16);
+        for (const k::Isa isa : {k::Isa::avx2, k::Isa::neon}) {
+            if (!k::set_isa(isa)) {
+                continue;
+            }
+            const Outputs simd = run(*model, ref.tokens, KvType::f16);
+            EXPECT_EQ(0, std::memcmp(scalar.logits.data(), simd.logits.data(),
+                                     scalar.logits.size() * sizeof(float)))
+                << k::isa_name(isa);
+        }
+    }
+    EXPECT_TRUE(k::set_isa(before));
+}
+
 // Running a sequence as one prompt, or a token at a time across calls, gives the same bits.
 TEST_F(TinyModel, PromptAndTokenByTokenGiveTheSameBits) {
     const auto& c = model_->config();

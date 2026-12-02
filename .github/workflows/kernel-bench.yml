@@ -1,7 +1,8 @@
 name: kernel-bench
 
-# Started by hand: times the Q8_0 kernel against its scalar reference on GitHub's Arm runner, in
-# a release build. Shared-runner times are for reading, never compared or gated on in CI.
+# Started by hand: times the kernels against their scalar references, and Qwen3-0.6B Q8_0's
+# decode speed, on GitHub's Arm and x64 runners in a release build. Shared-runner times are for
+# reading, never compared or gated on in CI.
 on:
   workflow_dispatch:
 
@@ -9,9 +10,15 @@ permissions:
   contents: read
 
 jobs:
-  arm:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04-arm, simd: neon }
+          - { runner: ubuntu-24.04, simd: avx2 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Pinned tools
@@ -19,8 +26,17 @@ jobs:
       - name: Build
         run: |
           .cache/toolchain/cmake/bin/cmake --preset gcc-release -DTUNVORD_BUILD_BENCH=ON
-          .cache/toolchain/cmake/bin/cmake --build --preset gcc-release --target tunvord_bench
-      - name: Run
+          .cache/toolchain/cmake/bin/cmake --build --preset gcc-release --target tunvord_bench decode_bench tunvord
+      - name: Kernels
         run: |
           lscpu
-          build/gcc-release/bench/tunvord_bench --benchmark_filter=Q8_0 --benchmark_repetitions=5 --benchmark_min_time=1s
+          build/gcc-release/bench/tunvord_bench --benchmark_filter='Q8_0|Bf16' --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_report_aggregates_only=true
+      - name: Whole model
+        env:
+          SIMD: ${{ matrix.simd }}
+        run: |
+          build/gcc-release/src/cli/tunvord pull qwen3-0_6b-q8_0 --models-dir .cache/bench-models
+          model=.cache/bench-models/qwen3-0_6b-q8_0.gguf
+          build/gcc-release/bench/decode_bench "$model" "$(nproc)" "$SIMD"
+          build/gcc-release/bench/decode_bench "$model" 1 "$SIMD"
+          build/gcc-release/bench/decode_bench "$model" "$(nproc)" scalar 8 8

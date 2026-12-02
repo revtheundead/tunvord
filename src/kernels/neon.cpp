@@ -1,6 +1,7 @@
-// PERF(results/kernels-neon.md): dot_q8_0_neon
-#include "neon.hpp"
-
+// PERF(results/kernels-neon.md): q8_0_rows_neon
+// PERF(results/kernels-neon.md): bf16_rows_neon
+//
+// The Armv8.0-A baseline (no dot-product instructions), which every 64-bit Arm core has.
 #if defined(__aarch64__)
 #include <arm_neon.h>
 
@@ -9,12 +10,15 @@
 #include <cstdint>
 #include <cstring>
 
+#include "tables.hpp"
 #include "tunvord/kernels/blocks.hpp"
 #include "tunvord/kernels/numerics.hpp"
 
 namespace tunvord::kernels {
 
 namespace {
+
+static_assert(kPartials == 8, "two registers of four partials");
 
 constexpr std::size_t kStride = sizeof(BlockQ8_0);
 constexpr std::size_t kValues = offsetof(BlockQ8_0, qs);
@@ -52,10 +56,7 @@ float32x4_t add_four(float32x4_t partials, const std::byte* w, const std::byte* 
     return vfmaq_f32(partials, sums, vmulq_f32(scales(w), scales(a)));
 }
 
-}  // namespace
-
-float dot_q8_0_neon(const std::byte* row, const std::byte* xq, std::size_t cols) {
-    static_assert(kPartials == 8, "two registers of four partials");
+float dot_q8_0(const std::byte* row, const std::byte* xq, std::size_t cols) {
     const std::size_t blocks = cols / kQK;
     float32x4_t low = vdupq_n_f32(0.0F);
     float32x4_t high = vdupq_n_f32(0.0F);
@@ -81,6 +82,81 @@ float dot_q8_0_neon(const std::byte* row, const std::byte* xq, std::size_t cols)
                            partial);
     }
     return combine_partials(p);
+}
+
+// Eight partials.
+struct Eight {
+    float32x4_t low;
+    float32x4_t high;
+};
+
+// partials += eight bf16 values (each the top half of a float) * x, by FMA.
+Eight add_bf16(Eight p, const std::byte* row, float32x4_t x_low, float32x4_t x_high) {
+    const uint16x8_t v = vreinterpretq_u16_u8(vld1q_u8(reinterpret_cast<const std::uint8_t*>(row)));
+    const float32x4_t low = vreinterpretq_f32_u32(vshll_n_u16(vget_low_u16(v), 16));
+    const float32x4_t high = vreinterpretq_f32_u32(vshll_high_n_u16(v, 16));
+    return {vfmaq_f32(p.low, low, x_low), vfmaq_f32(p.high, high, x_high)};
+}
+
+// The last cols % 8 values, then the fixed tree.
+float finish_bf16(Eight partials, const std::byte* row, const float* x, std::size_t from, std::size_t cols) {
+    Partials p{};
+    vst1q_f32(p.data(), partials.low);
+    vst1q_f32(p.data() + 4, partials.high);
+    for (std::size_t i = from; i < cols; ++i) {
+        std::uint16_t v = 0;
+        std::memcpy(&v, row + 2 * i, sizeof v);
+        p[i - from] = std::fma(bf16_to_f32(v), x[i], p[i - from]);
+    }
+    return combine_partials(p);
+}
+
+}  // namespace
+
+void q8_0_rows_neon(const std::byte* w, std::size_t stride, const std::byte* xq, std::size_t cols, float* y,
+                    std::size_t rows) {
+    for (std::size_t r = 0; r < rows; ++r) {
+        y[r] = dot_q8_0(w + r * stride, xq, cols);
+    }
+}
+
+// Each row has two registers of partials, so one row alone would wait on every FMA. Four rows are
+// run side by side; they are independent, so each keeps its own order.
+void bf16_rows_neon(const std::byte* w, std::size_t stride, const float* x, std::size_t cols, float* y,
+                    std::size_t rows) {
+    const std::size_t whole = cols / kPartials * kPartials;
+    const Eight zero{vdupq_n_f32(0.0F), vdupq_n_f32(0.0F)};
+    std::size_t r = 0;
+    for (; r + 4 <= rows; r += 4) {
+        const std::byte* r0 = w + r * stride;
+        const std::byte* r1 = r0 + stride;
+        const std::byte* r2 = r1 + stride;
+        const std::byte* r3 = r2 + stride;
+        Eight p0 = zero;
+        Eight p1 = zero;
+        Eight p2 = zero;
+        Eight p3 = zero;
+        for (std::size_t i = 0; i < whole; i += kPartials) {
+            const float32x4_t x_low = vld1q_f32(x + i);
+            const float32x4_t x_high = vld1q_f32(x + i + 4);
+            p0 = add_bf16(p0, r0 + 2 * i, x_low, x_high);
+            p1 = add_bf16(p1, r1 + 2 * i, x_low, x_high);
+            p2 = add_bf16(p2, r2 + 2 * i, x_low, x_high);
+            p3 = add_bf16(p3, r3 + 2 * i, x_low, x_high);
+        }
+        y[r] = finish_bf16(p0, r0, x, whole, cols);
+        y[r + 1] = finish_bf16(p1, r1, x, whole, cols);
+        y[r + 2] = finish_bf16(p2, r2, x, whole, cols);
+        y[r + 3] = finish_bf16(p3, r3, x, whole, cols);
+    }
+    for (; r < rows; ++r) {
+        const std::byte* row = w + r * stride;
+        Eight p = zero;
+        for (std::size_t i = 0; i < whole; i += kPartials) {
+            p = add_bf16(p, row + 2 * i, vld1q_f32(x + i), vld1q_f32(x + i + 4));
+        }
+        y[r] = finish_bf16(p, row, x, whole, cols);
+    }
 }
 
 }  // namespace tunvord::kernels

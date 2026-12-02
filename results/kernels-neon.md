@@ -4,6 +4,26 @@ Armv8.0-A NEON without the dot-product instructions, so they run on the Raspberr
 
 | Kernel | Scalar reference | Equality test |
 |---|---|---|
-| `dot_q8_0_neon` | `dot_row` for Q8_0 | `Neon.DotQ8_0MatchesScalarReference`: 1 to 40 blocks, 50 rounds of random values and scales, 3 rows each, and the largest possible sums, compared bit for bit |
+| `q8_0_rows_neon` | `matvec_rows` for Q8_0 | `Simd.Q8_0MatchesScalarReference`: 1 to 40 blocks, 50 rounds of random values and scales, 3 rows each, and the largest possible sums, compared bit for bit |
+| `bf16_rows_neon` | `matvec_rows` for BF16 | `Simd.Bf16MatchesScalarReference`: 1 to 70 columns by 1 to 9 rows, random bits including subnormals, compared bit for bit |
 
-Speed: **not measured yet.** No Arm hardware has run these kernels, and times under an emulator say nothing about the real core. The Raspberry Pi 3 figures go here once it has been run.
+`TinyModel.EveryInstructionSetGivesTheSameBits` also compares a whole model's logits.
+
+## Speed: Q8_0
+
+Q8_0 matrix-vector product, one thread, on GitHub's Arm runner (Neoverse-N2, Ubuntu 24.04, GCC 14, release build), medians of 5 runs on 2026-12-02: kernel-bench run 46935463669, commit `f5d2980`.
+
+| Matrix | Scalar | NEON | Speedup |
+|---|---|---|---|
+| 16 x 1024, fits in cache | 11.32 µs | 1.380 µs | 8.2x |
+| 3072 x 1024, 3.3 MB | 2,154 µs | 265.5 µs | 8.1x |
+
+The runs of each kernel varied by less than 1%. The scalar reference is built without auto-vectorisation, so this is the gain over the reference, not over the best a compiler could do. A shared runner's times are for reading, not for comparing across runs.
+
+## Speed: BF16
+
+**Not measured yet.**
+
+## The Raspberry Pi 3
+
+The Raspberry Pi 3's Cortex-A53 is slower, and its ratio may differ: **not measured yet**.
