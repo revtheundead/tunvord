@@ -1,6 +1,6 @@
 # NEON kernels
 
-Armv8.0-A NEON without the dot-product instructions, so they run on the Raspberry Pi 3's Cortex-A53.
+Armv8.0-A NEON without the dot-product instructions, so they run on the Raspberry Pi 3's Cortex-A53 and the Pi 4's Cortex-A72.
 
 | Kernel | Scalar reference | Equality test |
 |---|---|---|
@@ -22,8 +22,13 @@ The runs of each kernel varied by less than 1%. The scalar reference is built wi
 
 ## Speed: BF16
 
-**Not measured yet.**
+Same runner, one thread, medians of 5 runs on 2026-12-02: kernel-bench run 46962311405.
 
-## The Raspberry Pi 3
+| Matrix | Scalar | NEON | Speedup |
+|---|---|---|---|
+| 16 x 1024, fits in cache | 13.44 µs | 1.693 µs | 7.9x |
+| 3072 x 1024, 6.3 MB | 2,585 µs | 375.3 µs | 6.9x |
 
-The Raspberry Pi 3's Cortex-A53 is slower, and its ratio may differ: **not measured yet**.
+## The Raspberry Pi 4
+
+The Raspberry Pi 4's Cortex-A72 is slower, and its ratio may differ: **not measured yet**.

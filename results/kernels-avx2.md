@@ -21,3 +21,12 @@ Matrix-vector product, one thread, on a laptop (Core i7-9750H, `ubuntu:24.04` co
 | BF16 | 3072 x 1024, 6.3 MB | 11,292 µs | 310.7 µs | 36x |
 
 The BF16 scalar reference is slow on x86 because the baseline has no FMA instruction, so every `std::fma` is a library call. The scalar reference is also built without auto-vectorisation. These are gains over the reference, not over the best a compiler could do.
+
+On GitHub's x64 runner (Xeon 6973P-C, GCC 14, release build), one thread, medians of 5 runs, kernel-bench run 46962311405. Runs of some kernels varied by up to 8%.
+
+| Kernel | Matrix | Scalar | AVX2 | Speedup |
+|---|---|---|---|---|
+| Q8_0 | 16 x 1024 | 8.145 µs | 0.689 µs | 11.8x |
+| Q8_0 | 3072 x 1024 | 1,752 µs | 149.1 µs | 11.8x |
+| BF16 | 16 x 1024 | 20.04 µs | 0.653 µs | 31x |
+| BF16 | 3072 x 1024 | 3,919 µs | 222.8 µs | 17.6x |

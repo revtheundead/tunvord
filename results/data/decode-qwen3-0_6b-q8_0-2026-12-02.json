@@ -1,0 +1,73 @@
+{
+ "commit": "34cdf15",
+ "run": 46962311405,
+ "model": "qwen3-0_6b-q8_0",
+ "rows": [
+  {
+   "runner": "ubuntu-24.04",
+   "isa": "avx2",
+   "threads": 2,
+   "prompt_tokens": 64,
+   "new_tokens": 64,
+   "prompt_ms_per_token": 39.62,
+   "decode_ms_per_token": 65.85,
+   "decode_tokens_per_s": 15.19,
+   "last_token": 198
+  },
+  {
+   "runner": "ubuntu-24.04",
+   "isa": "avx2",
+   "threads": 1,
+   "prompt_tokens": 64,
+   "new_tokens": 64,
+   "prompt_ms_per_token": 43.83,
+   "decode_ms_per_token": 74.79,
+   "decode_tokens_per_s": 13.37,
+   "last_token": 198
+  },
+  {
+   "runner": "ubuntu-24.04",
+   "isa": "scalar",
+   "threads": 2,
+   "prompt_tokens": 8,
+   "new_tokens": 8,
+   "prompt_ms_per_token": 252.32,
+   "decode_ms_per_token": 336.1,
+   "decode_tokens_per_s": 2.98,
+   "last_token": 17
+  },
+  {
+   "runner": "ubuntu-24.04-arm",
+   "isa": "neon",
+   "threads": 2,
+   "prompt_tokens": 64,
+   "new_tokens": 64,
+   "prompt_ms_per_token": 28.14,
+   "decode_ms_per_token": 41.89,
+   "decode_tokens_per_s": 23.87,
+   "last_token": 198
+  },
+  {
+   "runner": "ubuntu-24.04-arm",
+   "isa": "neon",
+   "threads": 1,
+   "prompt_tokens": 64,
+   "new_tokens": 64,
+   "prompt_ms_per_token": 51.45,
+   "decode_ms_per_token": 77.74,
+   "decode_tokens_per_s": 12.86,
+   "last_token": 198
+  },
+  {
+   "runner": "ubuntu-24.04-arm",
+   "isa": "scalar",
+   "threads": 2,
+   "prompt_tokens": 8,
+   "new_tokens": 8,
+   "prompt_ms_per_token": 168.06,
+   "decode_ms_per_token": 217.27,
+   "decode_tokens_per_s": 4.6,
+   "last_token": 17
+  }
+ ]
+}
