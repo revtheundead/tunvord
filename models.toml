@@ -117,6 +117,18 @@ encoding = "utf-8"
 size = 2216768
 sha256 = "04795538e4c2fe40779387952d1addf65a089dcc9b4baf80bbb698a3f20de406"
 
+# Chat messages for the real-text tokenizer check: OpenAssistant's published conversations,
+# written by volunteers in many languages and released under Apache-2.0. Pinned 2026-12-02 from
+# the Hugging Face API (sha256 is the file's LFS id); every `every`th message is used. Never committed.
+[textset.chat]
+repo = "datasets/OpenAssistant/oasst1"
+revision = "fdf72ae0827c1cda404aff25b6603abec9e3399b"
+file = "2023-04-12_oasst_ready.messages.jsonl.gz"
+size = 34196309
+sha256 = "286a6e9a5a413b3272ae9c0b5a20d327983dea1c24342ae28cb244a6da65185c"
+licence = "Apache-2.0"
+every = 40
+
 # Models `tunvord pull` fetches, built into the binary (src/cli/catalog.cpp, which a test keeps
 # equal to these). Read from the Hugging Face API on 2026-12-01; sha256 is each file's LFS id.
 [pull.qwen3-0_6b-q8_0]

@@ -15,21 +15,25 @@ every other setting (normaliser, pre-tokenizer, decoder) is the same.
     uv run --extra reference python -m tunvord.reference.tokenizer_cases --real .cache/tokenizer-real.gguf
 
 writes Qwen3's ids for real text instead: the pinned books of the correctness text set, whole, as
-they are and fully decomposed (NFD, so accents are split and the normaliser has work),
-and this repository's own C++ and Python as code. The books are never committed, so neither is it.
+they are and fully decomposed (NFD, so accents are split and the normaliser has work), a sample
+of pinned chat messages, and this repository's own C++ and Python as code. The books and messages
+are never committed, so neither is it.
 """
 
 import copy
+import gzip
 import importlib
 import json
 import subprocess
 import sys
+import tomllib
 import unicodedata
+import urllib.request
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from tunvord.reference import check_file, load_model
+from tunvord.reference import PinnedFile, check_file, load_model
 from tunvord.reference.textset import body, fetch, load_textset
 
 QWEN3_TOKENIZER = "tokenizer.json"
@@ -101,6 +105,21 @@ def pieces(text: str, size: int) -> list[str]:
     return out
 
 
+def chat_messages(models_toml: Path, folder: Path) -> list[str]:
+    """Every `every`th message of the pinned chat file, downloaded if missing and checked."""
+    pin = tomllib.loads(models_toml.read_text(encoding="utf-8"))["textset"]["chat"]
+    path = folder / str(pin["file"])
+    if not path.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        url = f"https://huggingface.co/{pin['repo']}/resolve/{pin['revision']}/{pin['file']}"
+        with urllib.request.urlopen(url) as response:
+            path.write_bytes(response.read())
+    check_file(path, PinnedFile(path.name, int(pin["size"]), str(pin["sha256"])))
+    with gzip.open(path, "rt", encoding="utf-8") as lines:
+        texts = [str(json.loads(line)["text"]) for line in lines]
+    return texts[:: int(pin["every"])]
+
+
 def real_texts(models_toml: Path, books: Path) -> list[str]:
     textset = load_textset(models_toml)
     paths = fetch(textset, books)
@@ -109,6 +128,7 @@ def real_texts(models_toml: Path, books: Path) -> list[str]:
         text = body(paths[book.key].read_bytes(), book.encoding)
         for form in (text, unicodedata.normalize("NFD", text)):
             texts += pieces(form, 20000)
+    texts += chat_messages(models_toml, books)
     listed = subprocess.run(
         ["git", "ls-files", "src/*.cpp", "src/*.hpp", "python/*.py"], capture_output=True, text=True, check=True
     )
