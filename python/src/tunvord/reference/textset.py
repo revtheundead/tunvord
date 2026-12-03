@@ -86,7 +86,7 @@ def body(raw: bytes, encoding: str) -> str:
 
 
 def seed_from_commit(commit: str) -> int:
-    """The seed for a run: the first 8 hex digits of the commit that fixed its bars."""
+    """The seed for a run: the first 8 hex digits of the development hash of the commit that fixed its bars."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"expected a full commit hash, got {commit!r}")
     return int(commit[:8], 16)

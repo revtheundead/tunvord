@@ -68,7 +68,7 @@ markers = ["reference: needs the [reference] extra and downloads Qwen3-0.6B"]
 line-length = 120
 target-version = "py312"
 src = ["python/src", "python/tests", "scripts"]
-# Copied from Hulder and kept byte-comparable with it (export/test_divergence.py).
+# Development tooling copied from another project, kept as it is there.
 extend-exclude = ["export"]
 
 [tool.ruff.lint]

@@ -24,7 +24,7 @@ Raw data: [`data/correctness-qwen3-1_7b-2026-12-01.json`](data/correctness-qwen3
 
 ## Method
 
-- **Text.** The same five public-domain Project Gutenberg books and the same 200 windows of 128 tokens as the Qwen3-0.6B run: seed `0x6c4a1853`, from commit `cf2b310f38c53e9a825b08c507c813367d9a4b32`, which fixed the text set. Qwen3-1.7B uses the same tokenizer, so both models were checked on the same token ids.
+- **Text.** The same five public-domain Project Gutenberg books and the same 200 windows of 128 tokens as the Qwen3-0.6B run: seed `0x6c4a1853`, from the development hash of commit `cf2b310f38c53e9a825b08c507c813367d9a4b32`, which fixed the text set. Qwen3-1.7B uses the same tokenizer, so both models were checked on the same token ids.
 - **Weights.** Qwen/Qwen3-1.7B at revision `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e`. The BF16 GGUF (SHA-256 `6a096655…`) was converted with llama.cpp v1.1.0.
 - **Engine.** `teacher_forced` built from commit `b05f4ca664983d82213e157415acd5ff2ea07ff3` with GCC 14 (`gcc-release` preset, Ubuntu 24.04), SHA-256 `fa0b9b5e…`. Scalar kernels, one thread per process, F32 KV cache.
 - **Reference.** transformers 5.24.1 and torch 2.15.0+cpu, fp32, regenerated in the same run.

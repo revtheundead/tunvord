@@ -58,7 +58,7 @@ Pinned in `cmake/deps.cmake` by URL and SHA-256, downloaded into `.cache/fetchco
 
 ## Python
 
-Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), the minor version Hulder supports and tests, managed by uv.
+Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), managed by uv.
 
 | Name | Version | Licence | Job |
 |---|---|---|---|

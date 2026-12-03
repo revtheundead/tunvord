@@ -1,4 +1,4 @@
-"""The tunvord-lab command. Its subcommands arrive with the milestones that need them."""
+"""The tunvord-lab command. Its subcommands arrive with the features that need them."""
 
 import argparse
 import sys

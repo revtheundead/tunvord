@@ -16,7 +16,7 @@ licence = "Apache-2.0"
 "tokenizer_config.json" = { size = 9732, sha256 = "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101" }
 "vocab.json" = { size = 2776833, sha256 = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" }
 
-# The laptop's M1 model, the second model with a full correctness check. Pinned 2026-12-01 from the Hugging Face API;
+# The second model with a full correctness check. Pinned 2026-12-01 from the Hugging Face API;
 # the shards' sha256 are their LFS ids, and every small file was checked against its git blob id.
 [reference.qwen3-1_7b]
 repo = "Qwen/Qwen3-1.7B"
@@ -67,7 +67,7 @@ command = "python -m tunvord.reference.convert --model qwen3-0_6b"
 size = 1198181920
 sha256 = "eae65f6a75600d490c41c1ee0fc5d2715ead762298eb883428cf731410a1c0dd"
 
-# The Raspberry Pi's file, quantised by the owner with llama.cpp's llama-quantize (GCC 14.2 in
+# The Raspberry Pi's file, quantised with llama.cpp's llama-quantize (GCC 14.2 in
 # ubuntu:24.04, Release, GGML_NATIVE=OFF, -ffp-contract=off) from the file above. The shared
 # embedding and output matrix, and some layers, are Q6_K; the rest is Q4_K.
 [gguf.qwen3-0_6b-q4_k_m]

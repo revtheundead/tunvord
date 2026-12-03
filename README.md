@@ -1,27 +1,75 @@
 # tunvord
 
-A C++ inference engine for CPUs (x86-64 and Arm64) that you can see inside and steer, with monitors whose false-alarm rates are calibrated.
+tunvord is a CPU inference engine for language models, with an interactive playground for model internals and built-in safety monitoring. It is written from scratch in C++23 for x86-64 and Arm64.
 
-**Status: early development.** The engine runs Qwen3 GGUF files and serves them over an OpenAI-compatible API. Its numerics match Hugging Face transformers. Q8_0, Q6_K, Q4_K and BF16 matrix products have AVX2 and NEON kernels, bit-identical to the scalar reference (`--isa scalar` runs the reference). There are no releases yet, and none of the monitors or the viewer.
+**Status:** the engine works today. The monitoring and the playground are next and are not in this repository yet: see the [roadmap](#roadmap). There are no releases, so you build from source.
 
-## Building
+## What works today
 
-The build tools are pinned and fetched by SHA-256 into `.cache/`. CI runs exactly these commands on Ubuntu 24.04, and local builds use an `ubuntu:24.04` container.
+- **Qwen3 GGUF models**, checked with Qwen3-0.6B and 1.7B, in BF16, Q8_0 and Q4_K_M files.
+- **AVX2 and NEON kernels** for the Q8_0, Q6_K, Q4_K and BF16 matrix products, chosen at start-up for the CPU. They return the same bits as the plain scalar reference, and tests check that bit for bit. The rest of the model is still scalar code.
+- **Deterministic output.** The logits are the same bits for any number of threads, and on x86-64 and on Arm64 the same bits with SIMD or scalar kernels. Sampling is repeatable from a seed.
+- **An OpenAI-compatible server**: chat and text completions, streaming, API keys, and limits fitted to the memory there is.
+- **`tunvord pull` and `tunvord verify`**: downloads with resume, checked against pinned SHA-256 hashes.
+- **Checked against Hugging Face transformers** on 25,600 positions each for Qwen3-0.6B and 1.7B (BF16 weights, scalar kernels).
+- **A Raspberry Pi 4 with 1 GB** runs Qwen3-0.6B over the API.
+
+## Quickstart
+
+On Ubuntu 24.04. Other distributions need GCC 14, Python 3 and CA certificates. CMake and Ninja are pinned: the first `python3` command downloads them, checks their SHA-256 and unpacks them into `.cache/`.
 
 ```bash
-python3 scripts/toolchain.py fetch cmake ninja llvm
-.cache/toolchain/cmake/bin/cmake --workflow --preset clang-debug
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends ca-certificates curl g++-14 git python3
+git clone https://github.com/revtheundead/tunvord.git
+cd tunvord
 ```
 
-Presets: `gcc-debug` (GCC 14), `clang-debug` (the pinned LLVM Clang with libc++), `clang-asan` (Clang with AddressSanitizer and UndefinedBehaviorSanitizer), `clang-tsan` (Clang with ThreadSanitizer), `clang-fuzz` (the libFuzzer targets; `scripts/fuzz_smoke.sh` runs them) and `a53-qemu` (an aarch64 cross build whose tests run under QEMU emulating a Cortex-A53, the Raspberry Pi 3's core; it needs Ubuntu's `g++-14-aarch64-linux-gnu` and `qemu-user`). Each workflow preset configures, builds and runs the tests. `gcc-release` builds an optimised binary.
-
-## Getting and serving a model
+Build the optimised binary:
 
 ```bash
-tunvord models                     # what tunvord can download
-tunvord pull qwen3-0_6b-q8_0       # download over HTTPS, checked against its SHA-256 pin
-tunvord serve --model qwen3-0_6b-q8_0 --port 8080
+python3 scripts/toolchain.py fetch cmake ninja
+.cache/toolchain/cmake/bin/cmake --preset gcc-release
+.cache/toolchain/cmake/bin/cmake --build --preset gcc-release --target tunvord
 ```
+
+Download a model (640 MB) and serve it:
+
+```bash
+build/gcc-release/src/cli/tunvord pull qwen3-0_6b-q8_0
+build/gcc-release/src/cli/tunvord serve --model qwen3-0_6b-q8_0
+```
+
+Then, in another terminal:
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"messages": [{"role": "user", "content": "What is the capital of France?"}], "max_tokens": 32, "temperature": 0}'
+```
+
+`tunvord models` lists what `pull` can download.
+
+## Measured results
+
+Each page gives the hardware, the method and the raw data. Speeds are single runs unless the page says otherwise.
+
+| What | Result | Page |
+|---|---|---|
+| Qwen3-0.6B BF16 against transformers, 25,600 positions | top token agrees at every position outside near-ties; largest logit difference 0.00029 | [correctness](results/correctness-qwen3-0_6b.md) |
+| Qwen3-1.7B BF16 against transformers, 25,600 positions | the same; largest logit difference 0.00053 | [correctness](results/correctness-qwen3-1_7b.md) |
+| Qwen3-0.6B Q4_K_M on a Raspberry Pi 4 | 7.5 tokens/s | [Raspberry Pi 4](results/pi4-qwen3-0_6b-q4_k_m.md) |
+| Qwen3-0.6B Q8_0 on a Neoverse-N2 cloud runner, 2 threads | 23.9 tokens/s | [decode speed](results/decode-qwen3-0_6b-q8_0.md) |
+| Qwen3-1.7B BF16 on a Core i7-9750H laptop, 3 threads | 4.59 tokens/s | [decode speed](results/decode-qwen3-1_7b-bf16.md) |
+| SIMD kernels against the scalar reference | every kernel | [AVX2](results/kernels-avx2.md), [NEON](results/kernels-neon.md) |
+
+## Roadmap
+
+1. **Monitoring.** Probes that read the model's activations while it generates, thresholds calibrated to a false-alarm rate, an audit log, and actions on an alarm. The rest of the SIMD kernels.
+2. **Viewer and playground.** A web app for phone and desktop that shows what happens inside the model, shows why an alarm fired, and lets you steer the model.
+3. **Performance and release.** Continuous batching, prefix caching, thread scaling, tool calling and the first release.
+
+## Serving
 
 `pull` writes to `$TUNVORD_MODELS`, or `~/.cache/tunvord/models` by default. An interrupted download resumes where it stopped, and a file only gets its final name once its size and SHA-256 match the pin. `tunvord verify NAME|FILE` hashes a model again and compares it with its pin, or with `--sha256`. `serve --verify` does the same before loading. `--model` also takes a path to any GGUF file.
 
@@ -42,6 +90,17 @@ Thinking is off by default. Turn it on per request with `chat_template_kwargs.en
 On `/v1/chat/completions`, text inside messages is always ordinary text. A message that contains `<|im_start|>`, `<|im_end|>`, `<think>` or any other special token's text is tokenized as those characters, never as the special token. Only the chat template itself can write special tokens. So a user can't forge a system turn or close their own message by typing the markers. This guarantee covers the chat endpoint only.
 
 On `/v1/completions` the prompt is raw text that the caller writes in full, and **special tokens written in it are parsed as special tokens**, as llama.cpp and vLLM do. Don't build a prompt for this endpoint by pasting untrusted text into a template: use the chat endpoint for that. `/tokenize` treats special-token text as ordinary text unless the request sets `parse_special: true`.
+
+## Building and testing
+
+CI builds and tests on Ubuntu 24.04 with pinned tools. The Clang presets use the pinned LLVM, which needs Ubuntu 24.04's `libxml2.so.2`:
+
+```bash
+python3 scripts/toolchain.py fetch cmake ninja llvm
+.cache/toolchain/cmake/bin/cmake --workflow --preset clang-debug
+```
+
+Presets: `gcc-debug` (GCC 14), `clang-debug` (the pinned LLVM Clang with libc++), `clang-asan` (Clang with AddressSanitizer and UndefinedBehaviorSanitizer), `clang-tsan` (Clang with ThreadSanitizer), `clang-fuzz` (the libFuzzer targets; `scripts/fuzz_smoke.sh` runs them) and `a53-qemu` (an aarch64 cross build whose tests run under QEMU emulating a Cortex-A53, the Raspberry Pi 3's core; it needs Ubuntu's `g++-14-aarch64-linux-gnu` and `qemu-user`). Each workflow preset configures, builds and runs the tests. `gcc-release` builds an optimised binary.
 
 ## Python tools
 
