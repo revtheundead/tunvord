@@ -98,5 +98,15 @@
    "prompt_tokens": 21,
    "completion_tokens": 33
   }
- ]
+ ],
+ "second_reading_kib": {
+  "VmHWM": 518876,
+  "VmSwap": 32016,
+  "RssAnon": 126288,
+  "RssFile": 389356
+ },
+ "second_reading_mib": {
+  "available": 585,
+  "swap_used": 58
+ }
 }
