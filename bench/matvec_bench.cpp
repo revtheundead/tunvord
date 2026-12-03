@@ -1,7 +1,9 @@
-// Matrix-vector products: the scalar reference against matvec_rows on the best instruction set
-// this CPU has. One thread. 16 rows of 1024 fit in cache; 3072 is a Qwen3-0.6B feed-forward matrix.
+// Matrix-vector products and attention: the scalar reference against the best instruction set
+// this CPU has. One thread. 16 rows of 1024 fit in cache; 3072 is a Qwen3-0.6B feed-forward
+// matrix. Attention is one query head of Qwen3's 128 values over F16 keys and values.
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <random>
@@ -116,6 +118,46 @@ void BM_Q4_KScalar(benchmark::State& state) { run(state, k::WeightType::q4_k, k:
 void BM_Q4_KBest(benchmark::State& state) { run(state, k::WeightType::q4_k, k::best_isa()); }
 void BM_Q6_KScalar(benchmark::State& state) { run(state, k::WeightType::q6_k, k::Isa::scalar); }
 void BM_Q6_KBest(benchmark::State& state) { run(state, k::WeightType::q6_k, k::best_isa()); }
+
+void run_attention(benchmark::State& state, k::Isa isa) {
+    constexpr std::size_t kHead = 128;
+    const auto positions = static_cast<std::size_t>(state.range(0));
+    auto rng = generator();
+    std::uniform_real_distribution<float> value(-1.0F, 1.0F);
+    // Halves from 0.5 to 2.
+    std::uniform_int_distribution<std::uint32_t> half(0x3800, 0x3FFF);
+    std::vector<float> q(kHead);
+    for (auto& v : q) {
+        v = value(rng);
+    }
+    std::vector<std::uint16_t> kv(2 * positions * kHead);
+    for (auto& v : kv) {
+        v = static_cast<std::uint16_t>(half(rng));
+    }
+    std::vector<k::KvChunk<std::uint16_t>> chunks;
+    for (std::size_t at = 0; at < positions; at += k::kAttentionChunk) {
+        chunks.push_back({kv.data() + at * kHead, kv.data() + (positions + at) * kHead,
+                          std::min(k::kAttentionChunk, positions - at)});
+    }
+    std::vector<float> out(kHead);
+    const k::Isa before = k::active_isa();
+    if (!k::set_isa(isa)) {
+        state.SkipWithError("this CPU lacks the instruction set");
+        return;
+    }
+    state.SetLabel(k::isa_name(isa));
+    for (auto _ : state) {
+        k::attention<std::uint16_t>(q, chunks, kHead, 0.0884F, out);
+        benchmark::DoNotOptimize(out.data());
+        benchmark::ClobberMemory();
+    }
+    (void)k::set_isa(before);
+}
+
+void BM_AttentionScalar(benchmark::State& state) { run_attention(state, k::Isa::scalar); }
+void BM_AttentionBest(benchmark::State& state) { run_attention(state, k::best_isa()); }
+BENCHMARK(BM_AttentionScalar)->Arg(256);
+BENCHMARK(BM_AttentionBest)->Arg(256);
 BENCHMARK(BM_Q8_0Scalar)->Arg(16)->Arg(3072);
 BENCHMARK(BM_Q8_0Best)->Arg(16)->Arg(3072);
 BENCHMARK(BM_Q4_KScalar)->Arg(16)->Arg(3072);

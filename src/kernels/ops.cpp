@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 
+#include "tables.hpp"
 #include "tunvord/kernels/kernels.hpp"
 
 namespace tunvord::kernels {
@@ -17,8 +18,15 @@ constexpr std::size_t kMaxHeadDim = 256;
 float load(const float* p, std::size_t i) { return p[i]; }
 float load(const std::uint16_t* p, std::size_t i) { return f16_to_f32(p[i]); }
 
+AttentionDot<float> dot_of(const Table& t, const float* /*type*/) { return t.dot_f32; }
+AttentionDot<std::uint16_t> dot_of(const Table& t, const std::uint16_t* /*type*/) { return t.dot_f16; }
+AttentionAdd<float> add_of(const Table& t, const float* /*type*/) { return t.add_f32; }
+AttentionAdd<std::uint16_t> add_of(const Table& t, const std::uint16_t* /*type*/) { return t.add_f16; }
+
+}  // namespace
+
 template <typename T>
-float dot(const float* q, const T* k, std::size_t n) {
+float attention_dot(const float* q, const T* k, std::size_t n) {
     Partials p{};
     for (std::size_t i = 0; i < n; ++i) {
         float& partial = p[i % kPartials];
@@ -27,7 +35,17 @@ float dot(const float* q, const T* k, std::size_t n) {
     return combine_partials(p);
 }
 
-}  // namespace
+template <typename T>
+void attention_add(float weight, const T* v, float* acc, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) {
+        acc[i] = std::fma(weight, load(v, i), acc[i]);
+    }
+}
+
+template float attention_dot<float>(const float*, const float*, std::size_t);
+template float attention_dot<std::uint16_t>(const float*, const std::uint16_t*, std::size_t);
+template void attention_add<float>(float, const float*, float*, std::size_t);
+template void attention_add<std::uint16_t>(float, const std::uint16_t*, float*, std::size_t);
 
 void rms_norm(std::span<const float> x, std::span<const float> weight, float eps, std::span<float> out) {
     Partials p{};
@@ -80,6 +98,9 @@ void attention(std::span<const float> q, std::span<const KvChunk<T>> chunks, std
     std::array<float, kAttentionChunk> scores{};
     float running_max = -std::numeric_limits<float>::infinity();
     float sum = 0.0F;
+    const Table& table = active_table();
+    const AttentionDot<T> dot = dot_of(table, static_cast<const T*>(nullptr));
+    const AttentionAdd<T> add = add_of(table, static_cast<const T*>(nullptr));
 
     for (const KvChunk<T>& chunk : chunks) {
         float chunk_max = -std::numeric_limits<float>::infinity();
@@ -99,9 +120,7 @@ void attention(std::span<const float> q, std::span<const KvChunk<T>> chunks, std
             const float weight = exp_f32(scores[j] - new_max);
             sum += weight;
             const T* v = chunk.values + j * stride;
-            for (std::size_t i = 0; i < d; ++i) {
-                acc[i] = std::fma(weight, load(v, i), acc[i]);
-            }
+            add(weight, v, acc.data(), d);
         }
         running_max = new_max;
     }

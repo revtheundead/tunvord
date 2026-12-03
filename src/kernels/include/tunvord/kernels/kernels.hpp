@@ -51,8 +51,9 @@ struct Matrix {
     std::size_t cols = 0;
 };
 
-// The instruction sets kernels are written for. A CPU that lacks one can't select it.
-enum class Isa : std::uint8_t { scalar, avx2, neon };
+// The instruction sets kernels are written for; neon_dot is NEON plus the dot-product instructions. A CPU
+// that lacks one can't select it.
+enum class Isa : std::uint8_t { scalar, avx2, neon, neon_dot };
 
 [[nodiscard]] const char* isa_name(Isa isa) noexcept;
 [[nodiscard]] std::optional<Isa> isa_from_name(std::string_view name) noexcept;
@@ -97,9 +98,19 @@ struct KvChunk {
     std::size_t count = 0;
 };
 
+// The scalar references of attention's two loops: q.k over n elements in the fixed partials, and
+// acc[i] += weight * v[i] by FMA.
+template <typename T>
+[[nodiscard]] float attention_dot(const float* q, const T* k, std::size_t n);
+template <typename T>
+void attention_add(float weight, const T* v, float* acc, std::size_t n);
+
 // Attention for one query head, as an online softmax over the chunks in order: for each chunk,
 // the scores q.k * scale, the running maximum and rescaling of the running sum and output, then
 // each position's weight exp(score - max) added in position order. out = output / sum.
+//
+// The two loops inside it run on the active instruction set: the score's dot product (fixed
+// partials) and adding weight * value. The softmax itself is scalar.
 template <typename T>
 void attention(std::span<const float> q, std::span<const KvChunk<T>> chunks, std::size_t stride, float scale,
                std::span<float> out);

@@ -61,7 +61,7 @@ Serves the model over an OpenAI-compatible HTTP API.
   --threads N              compute threads (default: physical cores, capped by a cgroup CPU quota)
   --spin on|off            waiting compute threads spin briefly before sleeping
                            (default on, off under a CPU quota)
-  --isa NAME               scalar, avx2 or neon kernels (default: the best this CPU has);
+  --isa NAME               scalar, avx2, neon or neon-dot kernels (default: the best this CPU has);
                            the results are the same bits
   --max-connections N      connection threads (default 32)
   --request-timeout S      seconds a request may take, queue included (default 600)

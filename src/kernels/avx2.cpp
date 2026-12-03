@@ -2,6 +2,10 @@
 // PERF(results/kernels-avx2.md): bf16_rows_avx2
 // PERF(results/kernels-avx2.md): q4_k_rows_avx2
 // PERF(results/kernels-avx2.md): q6_k_rows_avx2
+// PERF(results/kernels-avx2.md): dot_f32_avx2
+// PERF(results/kernels-avx2.md): dot_f16_avx2
+// PERF(results/kernels-avx2.md): add_f32_avx2
+// PERF(results/kernels-avx2.md): add_f16_avx2
 //
 // AVX2 with FMA and F16C. Compiled into every x86-64 build by target attributes, and called only
 // where isa.cpp found the CPU has them.
@@ -290,6 +294,60 @@ TUNVORD_AVX2 void q6_k_rows_avx2(const std::byte* w, std::size_t stride, const s
                               half(load_half(block + offsetof(BlockQ6_K, d))) * activation_scale(x), partial);
         }
         y[r] = combine_partials(p);
+    }
+}
+
+TUNVORD_AVX2 float dot_f32_avx2(const float* q, const float* k, std::size_t n) {
+    __m256 sum = _mm256_setzero_ps();
+    std::size_t i = 0;
+    for (; i + kPartials <= n; i += kPartials) {
+        sum = _mm256_fmadd_ps(_mm256_loadu_ps(q + i), _mm256_loadu_ps(k + i), sum);
+    }
+    Partials p{};
+    _mm256_storeu_ps(p.data(), sum);
+    for (; i < n; ++i) {
+        p[i % kPartials] = std::fma(q[i], k[i], p[i % kPartials]);
+    }
+    return combine_partials(p);
+}
+
+TUNVORD_AVX2 void add_f32_avx2(float weight, const float* v, float* acc, std::size_t n) {
+    const __m256 w = _mm256_set1_ps(weight);
+    std::size_t i = 0;
+    for (; i + kPartials <= n; i += kPartials) {
+        _mm256_storeu_ps(acc + i, _mm256_fmadd_ps(w, _mm256_loadu_ps(v + i), _mm256_loadu_ps(acc + i)));
+    }
+    for (; i < n; ++i) {
+        acc[i] = std::fma(weight, v[i], acc[i]);
+    }
+}
+
+TUNVORD_AVX2 float dot_f16_avx2(const float* q, const std::uint16_t* k, std::size_t n) {
+    __m256 sum = _mm256_setzero_ps();
+    std::size_t i = 0;
+    for (; i + kPartials <= n; i += kPartials) {
+        sum = _mm256_fmadd_ps(_mm256_loadu_ps(q + i),
+                              _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(k + i))), sum);
+    }
+    Partials p{};
+    _mm256_storeu_ps(p.data(), sum);
+    for (; i < n; ++i) {
+        p[i % kPartials] = std::fma(q[i], f16_to_f32(k[i]), p[i % kPartials]);
+    }
+    return combine_partials(p);
+}
+
+TUNVORD_AVX2 void add_f16_avx2(float weight, const std::uint16_t* v, float* acc, std::size_t n) {
+    const __m256 w = _mm256_set1_ps(weight);
+    std::size_t i = 0;
+    for (; i + kPartials <= n; i += kPartials) {
+        _mm256_storeu_ps(
+            acc + i,
+            _mm256_fmadd_ps(w, _mm256_cvtph_ps(_mm_loadu_si128(reinterpret_cast<const __m128i*>(v + i))),
+                            _mm256_loadu_ps(acc + i)));
+    }
+    for (; i < n; ++i) {
+        acc[i] = std::fma(weight, f16_to_f32(v[i]), acc[i]);
     }
 }
 

@@ -199,7 +199,7 @@ TEST_F(TinyModel, EveryInstructionSetGivesTheSameBits) {
     for (const Model* model : std::array<const Model*, 2>{model_, &*q8_model}) {
         ASSERT_TRUE(k::set_isa(k::Isa::scalar));
         const Outputs scalar = run(*model, ref.tokens, KvType::f16);
-        for (const k::Isa isa : {k::Isa::avx2, k::Isa::neon}) {
+        for (const k::Isa isa : {k::Isa::avx2, k::Isa::neon, k::Isa::neon_dot}) {
             if (!k::set_isa(isa)) {
                 continue;
             }

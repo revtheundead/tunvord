@@ -8,6 +8,8 @@ AVX2 with FMA and F16C, chosen at start-up when the CPU has all three. The x86-6
 | `bf16_rows_avx2` | `matvec_rows` for BF16 | `Simd.Bf16MatchesScalarReference`: 1 to 70 columns by 1 to 9 rows, random bits including subnormals, compared bit for bit |
 | `q4_k_rows_avx2` | `matvec_rows` for Q4_K | `Simd.Q4_KMatchesScalarReference`: 20 block counts, 50 rounds of random bytes, 3 rows each, and the largest possible sums, compared bit for bit |
 | `q6_k_rows_avx2` | `matvec_rows` for Q6_K | `Simd.Q6_KMatchesScalarReference`: the same |
+| `dot_f32_avx2`, `add_f32_avx2` | `attention_dot`, `attention_add` on F32 keys and values | `Simd.AttentionF32MatchesScalarReference`: whole attention calls over random lengths, head sizes and chunk counts, compared bit for bit |
+| `dot_f16_avx2`, `add_f16_avx2` | the same on F16 keys and values | `Simd.AttentionF16MatchesScalarReference`: the same |
 
 `TinyModel.EveryInstructionSetGivesTheSameBits` also compares a whole model's logits.
 
@@ -49,3 +51,7 @@ On another GitHub x64 runner (AMD EPYC 9V45, GCC 14, release build), one thread,
 | Q6_K | 3072 x 1024 | 3,429 µs | 157.7 µs | 21.7x |
 | BF16 | 16 x 1024 | 35.75 µs | 0.529 µs | 67.6x |
 | BF16 | 3072 x 1024 | 7,484 µs | 107.8 µs | 69.4x |
+
+## Speed: attention
+
+One query head of 128 values over 256 positions of F16 keys and values (8 chunks), one thread, on the laptop above, 2026-12-03, medians of 5 runs: scalar 902 µs, AVX2 64.1 µs, **14x**. The AVX2 runs varied by 15%, so read it as "more than ten times". The softmax inside it is still scalar.

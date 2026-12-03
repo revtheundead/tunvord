@@ -1,7 +1,9 @@
 // Every SIMD kernel gives the same bits as its scalar reference. The kernels, checked through
 // matvec_rows on each instruction set this CPU has: q8_0_rows_avx2, q8_0_rows_neon,
 // bf16_rows_avx2, bf16_rows_neon, q4_k_rows_avx2, q4_k_rows_neon, q6_k_rows_avx2,
-// q6_k_rows_neon. dot_row is always the scalar reference.
+// q6_k_rows_neon, q8_0_rows_neon_dot, q4_k_rows_neon_dot, q6_k_rows_neon_dot. dot_row is always the
+// scalar reference. Checked through attention: dot_f32_avx2, dot_f16_avx2, add_f32_avx2,
+// add_f16_avx2, dot_f32_neon, dot_f16_neon, add_f32_neon, add_f16_neon.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -9,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <random>
+#include <type_traits>
 #include <vector>
 
 #include "tunvord/kernels/blocks.hpp"
@@ -26,7 +29,7 @@ class Simd : public testing::Test {
 
     static std::vector<k::Isa> isas() {
         std::vector<k::Isa> out;
-        for (const k::Isa isa : {k::Isa::scalar, k::Isa::avx2, k::Isa::neon}) {
+        for (const k::Isa isa : {k::Isa::scalar, k::Isa::avx2, k::Isa::neon, k::Isa::neon_dot}) {
             if (k::set_isa(isa)) {
                 out.push_back(isa);
             }
@@ -191,9 +194,64 @@ TEST_F(Simd, Q6_KMatchesScalarReference) {
     expect_k_quant_matches<k::BlockQ6_K>(k::WeightType::q6_k, isas());
 }
 
+// A whole attention head, against the scalar table, for every remainder of the head size by 8 and
+// chunks both full and partial. Keys span many magnitudes, so another order of additions would show.
+template <typename T>
+void expect_attention_matches(const std::vector<k::Isa>& isas) {
+    std::mt19937 rng(14);  // NOLINT(bugprone-random-generator-seed,cert-msc51-cpp): reproducible
+    std::uniform_real_distribution<float> mantissa(-2.0F, 2.0F);
+    std::uniform_int_distribution<int> exponent(-12, 2);
+    std::uniform_int_distribution<int> half(0, 0x4BFF);  // subnormals up to just under 16
+    const auto value = [&]() -> T {
+        if constexpr (std::is_same_v<T, float>) {
+            return std::ldexp(mantissa(rng), exponent(rng));
+        } else {
+            return static_cast<T>(half(rng) | (half(rng) % 2) << 15);
+        }
+    };
+    for (std::size_t dim = 1; dim <= 40; ++dim) {
+        for (const std::size_t positions :
+             {std::size_t{1}, std::size_t{31}, std::size_t{32}, std::size_t{75}}) {
+            const std::size_t stride = dim + 3;
+            std::vector<float> q(dim);
+            std::vector<T> keys(positions * stride);
+            std::vector<T> values(positions * stride);
+            for (auto& v : q) {
+                v = std::ldexp(mantissa(rng), exponent(rng));
+            }
+            for (auto& v : keys) {
+                v = value();
+            }
+            for (auto& v : values) {
+                v = value();
+            }
+            std::vector<k::KvChunk<T>> chunks;
+            for (std::size_t at = 0; at < positions; at += k::kAttentionChunk) {
+                chunks.push_back({keys.data() + at * stride, values.data() + at * stride,
+                                  std::min(k::kAttentionChunk, positions - at)});
+            }
+            std::vector<float> want(dim);
+            ASSERT_TRUE(k::set_isa(k::Isa::scalar));
+            k::attention<T>(q, chunks, stride, 0.5F, want);
+            for (const k::Isa isa : isas) {
+                ASSERT_TRUE(k::set_isa(isa));
+                std::vector<float> got(dim);
+                k::attention<T>(q, chunks, stride, 0.5F, got);
+                for (std::size_t i = 0; i < dim; ++i) {
+                    ASSERT_EQ(std::bit_cast<std::uint32_t>(got[i]), std::bit_cast<std::uint32_t>(want[i]))
+                        << k::isa_name(isa) << ", dim " << dim << ", " << positions << " positions, " << i;
+                }
+            }
+        }
+    }
+}
+
+TEST_F(Simd, AttentionF32MatchesScalarReference) { expect_attention_matches<float>(isas()); }
+TEST_F(Simd, AttentionF16MatchesScalarReference) { expect_attention_matches<std::uint16_t>(isas()); }
+
 TEST_F(Simd, TheBestInstructionSetIsTheDefaultAndNamesRoundTrip) {
     EXPECT_EQ(k::active_isa(), k::best_isa());
-    for (const k::Isa isa : {k::Isa::scalar, k::Isa::avx2, k::Isa::neon}) {
+    for (const k::Isa isa : {k::Isa::scalar, k::Isa::avx2, k::Isa::neon, k::Isa::neon_dot}) {
         EXPECT_EQ(k::isa_from_name(k::isa_name(isa)), isa);
     }
     EXPECT_FALSE(k::isa_from_name("sse9").has_value());

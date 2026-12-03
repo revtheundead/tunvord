@@ -7,7 +7,7 @@ tunvord is a CPU inference engine for language models, with an interactive playg
 ## What works today
 
 - **Qwen3 GGUF models**, checked with Qwen3-0.6B and 1.7B, in BF16, Q8_0 and Q4_K_M files.
-- **AVX2 and NEON kernels** for the Q8_0, Q6_K, Q4_K and BF16 matrix products, chosen at start-up for the CPU. They return the same bits as the plain scalar reference, and tests check that bit for bit. The rest of the model is still scalar code.
+- **AVX2 and NEON kernels** for the Q8_0, Q6_K, Q4_K and BF16 matrix products and for attention's inner loops, chosen at start-up for the CPU. They return the same bits as the plain scalar reference, and tests check that bit for bit. The rest of the model is still scalar code.
 - **Deterministic output.** The logits are the same bits for any number of threads, and on x86-64 and on Arm64 the same bits with SIMD or scalar kernels. Sampling is repeatable from a seed.
 - **An OpenAI-compatible server**: chat and text completions, streaming, API keys, and limits fitted to the memory there is.
 - **`tunvord pull` and `tunvord verify`**: downloads with resume, checked against pinned SHA-256 hashes.

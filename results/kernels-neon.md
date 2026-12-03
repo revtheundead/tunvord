@@ -1,6 +1,6 @@
 # NEON kernels
 
-Armv8.0-A NEON without the dot-product instructions, so they run on the Raspberry Pi 3's Cortex-A53 and the Pi 4's Cortex-A72.
+Two sets. The `neon` kernels are Armv8.0-A without the dot-product instructions, so they run on the Raspberry Pi 3's Cortex-A53 and the Pi 4's Cortex-A72. The `neon-dot` kernels replace the three quantised matrix products on CPUs that report the dot-product instructions (a Raspberry Pi 5, most Arm servers), chosen at start-up.
 
 | Kernel | Scalar reference | Equality test |
 |---|---|---|
@@ -8,6 +8,11 @@ Armv8.0-A NEON without the dot-product instructions, so they run on the Raspberr
 | `bf16_rows_neon` | `matvec_rows` for BF16 | `Simd.Bf16MatchesScalarReference`: 1 to 70 columns by 1 to 9 rows, random bits including subnormals, compared bit for bit |
 | `q4_k_rows_neon` | `matvec_rows` for Q4_K | `Simd.Q4_KMatchesScalarReference`: 20 block counts, 50 rounds of random bytes, 3 rows each, and the largest possible sums, compared bit for bit |
 | `q6_k_rows_neon` | `matvec_rows` for Q6_K | `Simd.Q6_KMatchesScalarReference`: the same |
+| `dot_f32_neon`, `add_f32_neon` | `attention_dot`, `attention_add` on F32 keys and values | `Simd.AttentionF32MatchesScalarReference`: whole attention calls over random lengths, head sizes and chunk counts, compared bit for bit |
+| `dot_f16_neon`, `add_f16_neon` | the same on F16 keys and values | `Simd.AttentionF16MatchesScalarReference`: the same |
+| `q8_0_rows_neon_dot` | `matvec_rows` for Q8_0 | `Simd.Q8_0MatchesScalarReference`, on CPUs with the dot-product instructions |
+| `q4_k_rows_neon_dot` | `matvec_rows` for Q4_K | `Simd.Q4_KMatchesScalarReference`, the same |
+| `q6_k_rows_neon_dot` | `matvec_rows` for Q6_K | `Simd.Q6_KMatchesScalarReference`, the same |
 
 `TinyModel.EveryInstructionSetGivesTheSameBits` also compares a whole model's logits.
 
@@ -41,6 +46,10 @@ Same runner type, one thread, medians of 5 runs on 2026-12-03: kernel-bench run 
 | Q4_K | 3072 x 1024, 1.8 MB | 2,085 µs | 239.0 µs | 8.7x |
 | Q6_K | 16 x 1024 | 18.62 µs | 1.859 µs | 10.0x |
 | Q6_K | 3072 x 1024, 2.6 MB | 3,576 µs | 356.8 µs | 10.0x |
+
+## Not measured yet
+
+The `neon-dot` kernels and the attention kernels have no timings on Arm hardware yet. Their equality tests passed under QEMU as a Cortex-A53 (`neon`) and a Cortex-A76 (`neon-dot`); a deliberately broken dot product failed on the A76 only.
 
 ## The Raspberry Pi 4
 

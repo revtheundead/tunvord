@@ -30,7 +30,7 @@ jobs:
       - name: Kernels
         run: |
           lscpu
-          build/gcc-release/bench/tunvord_bench --benchmark_filter='Q8_0|Q4_K|Q6_K|Bf16' --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_report_aggregates_only=true
+          build/gcc-release/bench/tunvord_bench --benchmark_filter='Q8_0|Q4_K|Q6_K|Bf16|Attention' --benchmark_repetitions=5 --benchmark_min_time=1s --benchmark_report_aggregates_only=true
       - name: Whole model
         env:
           SIMD: ${{ matrix.simd }}
