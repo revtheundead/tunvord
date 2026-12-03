@@ -36,3 +36,16 @@ On GitHub's x64 runner (Xeon 6973P-C, GCC 14, release build), one thread, median
 | Q8_0 | 3072 x 1024 | 1,752 µs | 149.1 µs | 11.8x |
 | BF16 | 16 x 1024 | 20.04 µs | 0.653 µs | 31x |
 | BF16 | 3072 x 1024 | 3,919 µs | 222.8 µs | 17.6x |
+
+On another GitHub x64 runner (AMD EPYC 9V45, GCC 14, release build), one thread, medians of 5 runs on 2026-12-03, kernel-bench run 47006933853. GitHub gave a different machine from the one above, so the two tables aren't comparable.
+
+| Kernel | Matrix | Scalar | AVX2 | Speedup |
+|---|---|---|---|---|
+| Q8_0 | 16 x 1024 | 10.29 µs | 0.462 µs | 22.3x |
+| Q8_0 | 3072 x 1024 | 1,965 µs | 91.28 µs | 21.5x |
+| Q4_K | 16 x 1024 | 10.75 µs | 0.535 µs | 20.1x |
+| Q4_K | 3072 x 1024 | 2,055 µs | 101.5 µs | 20.2x |
+| Q6_K | 16 x 1024 | 17.79 µs | 0.824 µs | 21.6x |
+| Q6_K | 3072 x 1024 | 3,429 µs | 157.7 µs | 21.7x |
+| BF16 | 16 x 1024 | 35.75 µs | 0.529 µs | 67.6x |
+| BF16 | 3072 x 1024 | 7,484 µs | 107.8 µs | 69.4x |

@@ -11,6 +11,8 @@
 | x86-64, Xeon 6973P-C | AVX2 | 1 | 43.8 | 74.8 | 13.4 |
 | x86-64, Xeon 6973P-C (8 + 8 tokens) | scalar | 2 | 252 | 336 | 3.0 |
 
+A second run on 2026-12-03, kernel-bench run 47006933853 (64 + 64 tokens, not in the raw data): Arm gave 23.8 and 12.9 new tokens/s on 2 threads and 1, as above. The x64 runner was an AMD EPYC 9V45 and gave 17.8 on 2 threads and **18.9 on 1**: the second thread slowed it down.
+
 SIMD rows use 64 prompt and 64 new tokens; scalar rows use 8 and 8, because they're slow, so the two aren't a like-for-like speedup. Only the matrix products have SIMD kernels: attention, norms, RoPE, SiLU and activation quantisation are still scalar.
 
 The Raspberry Pi 4 runs the Q4_K_M file instead: `pi4-qwen3-0_6b-q4_k_m.md`.

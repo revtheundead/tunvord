@@ -33,7 +33,14 @@ Same runner, one thread, medians of 5 runs on 2026-12-02: kernel-bench run 46962
 
 ## Speed: Q4_K and Q6_K
 
-**Not measured yet.**
+Same runner type, one thread, medians of 5 runs on 2026-12-03: kernel-bench run 47006933853. Runs varied by under 0.2%. Q8_0 and BF16 came out as above within 1%, except BF16's large matrix (353.0 µs, 6% faster).
+
+| Kernel | Matrix | Scalar | NEON | Speedup |
+|---|---|---|---|---|
+| Q4_K | 16 x 1024 | 10.86 µs | 1.249 µs | 8.7x |
+| Q4_K | 3072 x 1024, 1.8 MB | 2,085 µs | 239.0 µs | 8.7x |
+| Q6_K | 16 x 1024 | 18.62 µs | 1.859 µs | 10.0x |
+| Q6_K | 3072 x 1024, 2.6 MB | 3,576 µs | 356.8 µs | 10.0x |
 
 ## The Raspberry Pi 4
 
