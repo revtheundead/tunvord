@@ -34,7 +34,7 @@ TEST(MemoryPlan, ShrinksStreamsThenContextToFitOneGigabyte) {
     auto p = plan_memory(qwen3_0_6b(640 * kMiB), {}, MemoryLimit{1024 * kMiB, "the cgroup's memory.max"});
     ASSERT_TRUE(p) << p.error().message;
     EXPECT_EQ(p->streams, 1U);
-    EXPECT_EQ(p->context, 2048U);  // 224 MiB of KV in the ~237 MiB left
+    EXPECT_EQ(p->context, 2048U);  // 224 MiB of KV in the ~269 MiB left
     EXPECT_LE(p->kv_bytes + p->streams * 151936 * 4, p->budget_bytes);
     EXPECT_NE(p->reason.find("would not fit"), std::string::npos) << p->reason;
     EXPECT_NE(p->reason.find("memory.max"), std::string::npos) << p->reason;
@@ -56,7 +56,7 @@ TEST(MemoryPlan, RefusesWhenEvenTheSmallestConfigurationDoesNotFit) {
     auto model = plan_memory(qwen3_0_6b(1500 * kMiB), {}, MemoryLimit{1024 * kMiB, "MemAvailable"});
     ASSERT_FALSE(model);
     EXPECT_NE(model.error().message.find("smaller quantisation"), std::string::npos) << model.error().message;
-    auto tight = plan_memory(qwen3_0_6b(840 * kMiB), {}, MemoryLimit{1024 * kMiB, "MemAvailable"});
+    auto tight = plan_memory(qwen3_0_6b(870 * kMiB), {}, MemoryLimit{1024 * kMiB, "MemAvailable"});
     ASSERT_FALSE(tight);
     EXPECT_NE(tight.error().message.find("smallest configuration"), std::string::npos)
         << tight.error().message;

@@ -57,9 +57,10 @@ struct MemoryPlan {
 inline constexpr std::size_t kDefaultContext = 4096;
 inline constexpr std::size_t kDefaultStreams = 4;
 inline constexpr std::size_t kMinContext = 512;
-// Code, tokenizer tables, the chat template, scratch buffers and connection threads, measured on
-// Qwen3-0.6B with some margin.
-inline constexpr std::uint64_t kFixedOverheadBytes = std::uint64_t{96} << 20U;
+// Tokenizer tables, the chat template, scratch buffers and connection threads. Measured at 42 MiB
+// beyond the KV plan on a Raspberry Pi 4 with Qwen3-0.6B, swapped pages included, and 44 to 45 MiB
+// on x86-64; the rest is margin.
+inline constexpr std::uint64_t kFixedOverheadBytes = std::uint64_t{64} << 20U;
 
 // The plan for `limit`, or why nothing fits. Without a limit, the defaults (or the ask) as they are.
 [[nodiscard]] std::expected<MemoryPlan, Error> plan_memory(const MemoryNeeds& needs, const MemoryAsk& ask,
