@@ -47,6 +47,11 @@ template float attention_dot<std::uint16_t>(const float*, const std::uint16_t*, 
 template void attention_add<float>(float, const float*, float*, std::size_t);
 template void attention_add<std::uint16_t>(float, const std::uint16_t*, float*, std::size_t);
 
+float dot(std::span<const float> a, std::span<const float> b) {
+    assert(a.size() == b.size());
+    return active_table().dot_f32(a.data(), b.data(), a.size());
+}
+
 void rms_norm(std::span<const float> x, std::span<const float> weight, float eps, std::span<float> out) {
     Partials p{};
     for (std::size_t i = 0; i < x.size(); ++i) {

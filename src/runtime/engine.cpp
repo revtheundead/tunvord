@@ -91,6 +91,9 @@ struct Engine::Running {
     bool insert_close = false;        // the thinking budget ran out: the next token is </think>
     std::size_t thinking_tokens = 0;  // inside the block, tags excluded
     Usage usage;
+    observe::Observer observer;
+    std::vector<std::shared_ptr<monitor::ProbeScorer>> scorers;  // prompt monitors
+    std::vector<monitor::Reading> readings;                      // once the prompt is in
     bool done = false;
 };
 
@@ -102,21 +105,32 @@ std::expected<std::unique_ptr<Engine>, Error> Engine::open(const std::string& pa
         return fail("max_streams, context and prefill_chunk must be positive");
     }
     std::unique_ptr<Engine> e(new Engine());
-    e->options_ = options;
+    e->options_ = std::move(options);
+    const EngineOptions& opts = e->options_;
 
     auto file = gguf::File::open(path);
     if (!file) {
         return fail(file.error().message);
     }
     e->file_ = std::make_unique<gguf::File>(std::move(*file));
-    auto model = model::Model::load(*e->file_, options.context);
+    auto model = model::Model::load(*e->file_, opts.context);
     if (!model) {
         return fail(model.error().message);
     }
     e->model_ = std::make_unique<model::Model>(std::move(*model));
-    if (e->model_->config().context != 0 && options.context > e->model_->config().context) {
-        return fail("context " + std::to_string(options.context) + " is longer than the model's " +
+    if (e->model_->config().context != 0 && opts.context > e->model_->config().context) {
+        return fail("context " + std::to_string(opts.context) + " is longer than the model's " +
                     std::to_string(e->model_->config().context));
+    }
+
+    for (const auto& probe : opts.probes) {
+        if (probe->layer >= e->model_->config().layers ||
+            probe->weights.size() != e->model_->config().hidden) {
+            return fail("probe " + probe->name + " reads layer " + std::to_string(probe->layer) + " with " +
+                        std::to_string(probe->weights.size()) + " weights; this model has " +
+                        std::to_string(e->model_->config().layers) + " layers of " +
+                        std::to_string(e->model_->config().hidden));
+        }
     }
 
     auto vocabulary = model::read_vocabulary(*e->file_);
@@ -155,11 +169,9 @@ std::expected<std::unique_ptr<Engine>, Error> Engine::open(const std::string& pa
     // The file name, not general.name: converters often fill that with a directory or hash.
     e->name_ = std::filesystem::path(path).stem().string();
 
-    const std::size_t kv_tokens =
-        options.kv_tokens != 0 ? options.kv_tokens : options.max_streams * options.context;
-    e->cache_ =
-        std::make_unique<model::KvCache>(e->model_->kv_shape(), blocks_for(kv_tokens), options.kv_type);
-    e->pool_ = std::make_unique<kernels::ThreadPool>(options.threads, options.spin);
+    const std::size_t kv_tokens = opts.kv_tokens != 0 ? opts.kv_tokens : opts.max_streams * opts.context;
+    e->cache_ = std::make_unique<model::KvCache>(e->model_->kv_shape(), blocks_for(kv_tokens), opts.kv_type);
+    e->pool_ = std::make_unique<kernels::ThreadPool>(opts.threads, opts.spin);
     e->scratch_ = std::make_unique<model::Scratch>(e->model_->make_scratch(e->pool_.get()));
     e->sampler_ = std::make_unique<Sampler>(e->model_->config().vocab);
     e->worker_ = std::thread([raw = e.get()] { raw->run(); });
@@ -267,6 +279,7 @@ void Engine::run() {
                     it->job->push(
                         Finish{it->job->cancelled() ? FinishReason::cancelled : FinishReason::timeout,
                                Usage{it->job->prompt_tokens(), 0, 0},
+                               {},
                                {}});
                     it = queue_.erase(it);
                 } else {
@@ -275,8 +288,10 @@ void Engine::run() {
             }
             if (closing_) {
                 for (auto& q : queue_) {
-                    q.job->push(Finish{FinishReason::shutdown, Usage{q.job->prompt_tokens(), 0, 0},
-                                       "the server is shutting down"});
+                    q.job->push(Finish{FinishReason::shutdown,
+                                       Usage{q.job->prompt_tokens(), 0, 0},
+                                       "the server is shutting down",
+                                       {}});
                 }
                 queue_.clear();
                 for (auto& r : running) {
@@ -307,6 +322,14 @@ void Engine::run() {
                 r->content = TextStream(r->request.stop);
                 r->usage.prompt_tokens = r->request.prompt.size();
                 r->logits.resize(config().vocab);
+                r->observer = observe::Observer(config().layers);
+                for (const auto& probe : options_.probes) {
+                    r->scorers.push_back(std::make_shared<monitor::ProbeScorer>(probe));
+                    r->observer.add(r->scorers.back());
+                }
+                if (r->request.consumer) {
+                    r->observer.add(r->request.consumer);
+                }
                 // A template that opens the thinking block itself ends the prompt with <think>.
                 r->thinking =
                     r->request.split_thinking && think_open_ >= 0 && r->request.prompt.back() == think_open_;
@@ -348,12 +371,27 @@ void Engine::step(Running& r) {
     if (r.prefilled < prompt.size()) {
         const std::size_t n = std::min(options_.prefill_chunk, prompt.size() - r.prefilled);
         auto ok = model_->forward(*cache_, r.sequence, std::span(prompt).subspan(r.prefilled, n), r.logits,
-                                  *scratch_);
+                                  *scratch_, r.observer.hook());
         if (!ok) {
             finish(r, FinishReason::error, ok.error().message);
             return;
         }
         r.prefilled += n;
+        if (r.prefilled == prompt.size()) {
+            for (const auto& scorer : r.scorers) {
+                if (auto reading = monitor::read(*scorer, options_.model_sha256, r.request.enable_thinking)) {
+                    r.readings.push_back(std::move(*reading));
+                }
+            }
+            // Prompt monitors read no reply tokens, so the reply runs without them.
+            r.observer = observe::Observer(config().layers);
+            if (r.request.consumer) {
+                r.observer.add(r.request.consumer);
+            }
+            if (r.request.prompt_only) {
+                finish(r, FinishReason::stop);
+            }
+        }
         return;
     }
 
@@ -388,7 +426,7 @@ void Engine::step(Running& r) {
         return;
     }
     const std::array<std::int32_t, 1> next{sampled.token};
-    auto ok = model_->forward(*cache_, r.sequence, next, r.logits, *scratch_);
+    auto ok = model_->forward(*cache_, r.sequence, next, r.logits, *scratch_, r.observer.hook());
     if (!ok) {
         finish(r, FinishReason::error, ok.error().message);
     }
@@ -442,7 +480,7 @@ void Engine::finish(Running& r, FinishReason reason, std::string message) {
         }
     }
     model::release(*cache_, r.sequence);
-    r.job->push(Finish{reason, r.usage, std::move(message)});
+    r.job->push(Finish{reason, r.usage, std::move(message), std::move(r.readings)});
     r.done = true;
 }
 

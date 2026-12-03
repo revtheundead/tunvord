@@ -19,6 +19,8 @@
 #include "tunvord/gguf/gguf.hpp"
 #include "tunvord/model/kv_cache.hpp"
 #include "tunvord/model/model.hpp"
+#include "tunvord/monitor/probe.hpp"
+#include "tunvord/observe/observe.hpp"
 #include "tunvord/runtime/sampler.hpp"
 #include "tunvord/tokenizer/tokenizer.hpp"
 
@@ -69,6 +71,8 @@ struct Finish {
     FinishReason reason = FinishReason::stop;
     Usage usage;
     std::string message;  // for errors
+    // Each prompt monitor's result, in EngineOptions order. Empty if the prompt wasn't finished.
+    std::vector<monitor::Reading> readings;
 };
 
 using Event = std::variant<Delta, Finish>;
@@ -83,6 +87,13 @@ struct Request {
     bool split_thinking = false;
     // Thinking tokens allowed before the engine inserts `</think>` itself.
     std::optional<std::size_t> thinking_budget;
+    // How a chat template rendered the prompt; nothing for a plain prompt. Monitors are
+    // calibrated for one way of rendering.
+    std::optional<bool> enable_thinking;
+    // Run the prompt, then finish with `stop` and generate nothing: for scoring and capture.
+    bool prompt_only = false;
+    // Reads this request's hidden states, on the engine's thread, while it runs.
+    std::shared_ptr<observe::Consumer> consumer;
 };
 
 // One request's channel: the worker pushes events, the caller reads them.
@@ -121,6 +132,10 @@ struct EngineOptions {
     std::size_t prefill_chunk = 32;  // prompt tokens per step
     std::size_t threads = 1;         // each step's matrix products and attention are split over these
     bool spin = true;                // waiting threads spin briefly before sleeping
+    // Prompt monitors: each scores every request's prompt tokens, deciding before the first reply
+    // token. model_sha256 is the served file's, which their calibration names.
+    std::vector<std::shared_ptr<const monitor::Probe>> probes{};
+    std::string model_sha256{};
     // A pause before every step, so tests of disconnects, queues and draining can rely on a
     // request still running. Always zero in the server.
     std::chrono::microseconds step_delay{0};

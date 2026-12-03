@@ -269,6 +269,7 @@ void Server::Impl::chat(const httplib::Request& req, httplib::Response& res) {
     request.stop = parsed->common.stop;
     request.top_logprobs = parsed->common.top_logprobs;
     request.split_thinking = true;
+    request.enable_thinking = parsed->enable_thinking;
     request.thinking_budget = parsed->thinking_budget;
     generate(req, res, start, Api::chat, std::move(request), parsed->common);
 }

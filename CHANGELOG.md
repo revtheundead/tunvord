@@ -8,5 +8,7 @@ All notable changes are recorded here, in the format of [Keep a Changelog](https
 
 - Qwen3 inference from GGUF files (BF16, Q8_0, Q6_K and Q4_K tensors), checked against Hugging Face transformers.
 - AVX2 and NEON kernels (with Arm dot-product instructions where the CPU has them) for the matrix products and attention, bit-identical to the scalar reference.
+- `tunvord capture` writes a model's hidden states for a file of prompts, and `tunvord score` scores prompts with a linear probe. Probe files are safetensors with a manifest; the engine checks them when it loads them.
+- Python tools to build the prompt-attack data, train probes on the engine's activations and calibrate their thresholds (`tunvord.probes`).
 - An OpenAI-compatible HTTP server (`tunvord serve`), and `tunvord pull`, `verify` and `models`.
 - Repository scaffold: CMake presets, pinned build tools, unit test and benchmark skeletons, the Python package and its reference harness, and CI.

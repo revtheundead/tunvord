@@ -11,7 +11,7 @@ corpus=tests/fuzz/corpus
 httplib_corpus=.cache/fetchcontent/httplib-src/test/fuzzing/corpus
 work=$(mktemp -d)
 status=0
-for target in gguf tokenizer template request httplib_server httplib_header_parser httplib_multipart_parser; do
+for target in gguf tokenizer template request probe httplib_server httplib_header_parser httplib_multipart_parser; do
   seeds=$corpus/$target
   [ "$target" = httplib_server ] && seeds=$httplib_corpus
   mkdir -p "$work/$target"

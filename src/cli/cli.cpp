@@ -19,7 +19,9 @@
 #include <thread>
 #include <vector>
 
+#include "flags.hpp"
 #include "tunvord/cli/catalog.hpp"
+#include "tunvord/cli/offline.hpp"
 #include "tunvord/cli/pull.hpp"
 #include "tunvord/cli/sha256.hpp"
 #include "tunvord/kernels/kernels.hpp"
@@ -69,78 +71,6 @@ Serves the model over an OpenAI-compatible HTTP API.
   --log-format json|text   default: text on a terminal, JSON otherwise
   --log-level LEVEL        error, warn, info (default) or debug
 )";
-
-int usage_error(const std::string& message) {
-    (void)std::fprintf(stderr, "tunvord: %s\nRun `tunvord serve --help` for the options.\n", message.c_str());
-    return 2;
-}
-
-// Flags as --name value or --name=value; repeatable ones keep every value. Arguments that don't
-// start with -- are positional.
-struct Flags {
-    std::multimap<std::string, std::string> values;
-    std::vector<std::string> switches;
-    std::vector<std::string> positional;
-
-    [[nodiscard]] std::optional<std::string> get(const std::string& name) const {
-        const auto [first, last] = values.equal_range(name);
-        if (first == last) {
-            return std::nullopt;
-        }
-        return std::prev(last)->second;  // the last one given wins
-    }
-    [[nodiscard]] bool has(const std::string& name) const {
-        return std::ranges::find(switches, name) != switches.end();
-    }
-};
-
-// Parses `args` against the allowed switches and valued flags, or says what is wrong.
-std::expected<Flags, std::string> parse_flags(std::span<const std::string_view> args,
-                                              const std::vector<std::string>& switches,
-                                              const std::vector<std::string>& valued) {
-    Flags flags;
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        std::string arg(args[i]);
-        if (!arg.starts_with("--")) {
-            flags.positional.push_back(arg);
-            continue;
-        }
-        std::string value;
-        bool inline_value = false;
-        if (const auto eq = arg.find('='); eq != std::string::npos) {
-            value = arg.substr(eq + 1);
-            arg = arg.substr(0, eq);
-            inline_value = true;
-        }
-        if (std::ranges::find(switches, arg) != switches.end() && !inline_value) {
-            flags.switches.push_back(arg);
-        } else if (std::ranges::find(valued, arg) != valued.end()) {
-            if (!inline_value) {
-                if (i + 1 >= args.size()) {
-                    return std::unexpected(arg + " needs a value");
-                }
-                value = std::string(args[++i]);
-            }
-            flags.values.emplace(arg, value);
-        } else {
-            return std::unexpected("unknown option " + arg);
-        }
-    }
-    return flags;
-}
-
-std::optional<std::size_t> to_size(const std::string& s) {
-    std::size_t used = 0;
-    try {
-        const unsigned long long v = std::stoull(s, &used);
-        if (used == s.size() && s.find('-') == std::string::npos) {
-            return static_cast<std::size_t>(v);
-        }
-    } catch (const std::exception&) {
-        return std::nullopt;
-    }
-    return std::nullopt;
-}
 
 std::string trim(std::string_view s) {
     const auto b = s.find_first_not_of(" \t\r\n");
@@ -630,12 +560,17 @@ int run(std::span<const std::string_view> args) {
         if (args[0] == "verify") {
             return verify_command(args.subspan(1));
         }
+        if (args[0] == "capture" || args[0] == "score") {
+            return offline_command(args[0], args.subspan(1));
+        }
         if (args[0] == "models") {
             return models_command(args.subspan(1));
         }
     }
     (void)std::fputs(
         "Usage: tunvord serve --model FILE|NAME [options]\n"
+        "       tunvord capture --model FILE|NAME --layers L,... --input FILE.jsonl --output DIR\n"
+        "       tunvord score --model FILE|NAME --probe FILE --input FILE.jsonl --output FILE.jsonl\n"
         "       tunvord pull NAME\n"
         "       tunvord verify NAME|FILE...\n"
         "       tunvord models\n"

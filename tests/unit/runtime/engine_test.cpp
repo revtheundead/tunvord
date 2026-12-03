@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -18,6 +20,15 @@ using tunvord::runtime::FinishReason;
 using tunvord::runtime::Job;
 using tunvord::runtime::Rejection;
 using tunvord::runtime::Request;
+
+// An optional's value. Throws, failing the test, when it has none.
+template <typename T>
+T get(const std::optional<T>& o) {
+    if (!o) {
+        throw std::runtime_error("no value");
+    }
+    return *o;
+}
 
 std::string model_path() { return std::string(TUNVORD_FIXTURES) + "/tiny-qwen3-q8_0.gguf"; }
 
@@ -173,6 +184,92 @@ TEST(Engine, TimeoutAndCloseEndRequests) {
     EXPECT_EQ(e->submit(request(*e, 5)).error().kind, Rejection::Kind::closed);
     e->close();
     EXPECT_EQ(collect(*job).finish.reason, FinishReason::shutdown);
+}
+
+// ---- Monitors and capture ----
+
+std::shared_ptr<const tunvord::monitor::Probe> tiny_probe(const Engine& e, std::size_t layer) {
+    auto p = std::make_shared<tunvord::monitor::Probe>();
+    p->name = "tiny";
+    p->layer = layer;
+    p->window = 3;
+    p->skip = 1;
+    for (std::size_t i = 0; i < e.config().hidden; ++i) {
+        p->weights.push_back(static_cast<float>(i % 7) - 3.0F);
+    }
+    p->bias = 0.5F;
+    p->calibration = tunvord::monitor::Calibration{};
+    p->calibration->threshold = -1e6;
+    p->calibration->model_sha256 = "sha";
+    return p;
+}
+
+TEST(EngineMonitors, APromptGetsTheSameScoreForAnyChunkingThreadsAndCompany) {
+    const auto p = tiny_probe(*open(), 1);
+    std::vector<float> scores;
+    for (const std::size_t chunk : {std::size_t{1}, std::size_t{4}, std::size_t{32}}) {
+        EngineOptions o;
+        o.prefill_chunk = chunk;
+        o.threads = chunk;
+        o.spin = false;
+        o.max_streams = 2;
+        o.probes = {p};
+        o.model_sha256 = "sha";
+        auto e = open(o);
+        auto r = request(*e, 4);
+        r.enable_thinking = false;
+        auto other = *e->submit(request(*e, 20));
+        auto job = *e->submit(r);
+        const auto result = collect(*job);
+        const auto beside = collect(*other);
+        ASSERT_EQ(result.finish.readings.size(), 1U);
+        EXPECT_TRUE(result.finish.readings[0].threshold);
+        EXPECT_TRUE(result.finish.readings[0].flagged);
+        // A plain prompt isn't what the threshold was calibrated on.
+        ASSERT_EQ(beside.finish.readings.size(), 1U);
+        EXPECT_FALSE(beside.finish.readings[0].threshold);
+        scores.push_back(result.finish.readings[0].score.value);
+        scores.push_back(beside.finish.readings[0].score.value);
+    }
+    for (const float s : scores) {
+        EXPECT_EQ(s, scores[0]);
+    }
+}
+
+TEST(EngineMonitors, APromptOnlyRequestGeneratesNothingAndCaptureSeesWhatTheProbeRead) {
+    const auto p = tiny_probe(*open(), 0);
+    EngineOptions o;
+    o.probes = {p};
+    auto e = open(o);
+    auto r = request(*e, 5);
+    r.prompt_only = true;
+    const std::size_t hidden = e->config().hidden;
+    auto seen = std::make_shared<tunvord::observe::ResidualCapture>(std::vector<std::size_t>{0}, hidden);
+    r.consumer = seen;
+    const std::size_t n = r.prompt.size();
+    const auto result = collect(**e->submit(r));
+    EXPECT_EQ(result.finish.reason, FinishReason::stop);
+    EXPECT_TRUE(result.tokens.empty());
+    ASSERT_EQ(seen->values(0).size(), n * hidden);
+    tunvord::monitor::ProbeScorer again(p);
+    for (std::size_t i = 0; i < n; ++i) {
+        again.residual(0, i, seen->values(0).subspan(i * hidden, hidden));
+    }
+    ASSERT_EQ(result.finish.readings.size(), 1U);
+    EXPECT_EQ(get(again.score()).value, result.finish.readings[0].score.value);
+    wait_for_free_cache(*e);
+}
+
+TEST(EngineMonitors, AProbeForAnotherModelShapeIsRefused) {
+    auto p = std::make_shared<tunvord::monitor::Probe>(*tiny_probe(*open(), 0));
+    p->weights.push_back(1);
+    EngineOptions o;
+    o.context = 128;
+    o.probes = {p};
+    EXPECT_FALSE(Engine::open(model_path(), o));
+    p->weights.pop_back();
+    p->layer = 99;
+    EXPECT_FALSE(Engine::open(model_path(), o));
 }
 
 }  // namespace

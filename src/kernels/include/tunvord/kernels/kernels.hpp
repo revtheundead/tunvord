@@ -105,6 +105,10 @@ template <typename T>
 template <typename T>
 void attention_add(float weight, const T* v, float* acc, std::size_t n);
 
+// The dot product of two vectors of one length, in the fixed partials: attention_dot<float> on the
+// active instruction set. What probes score with.
+[[nodiscard]] float dot(std::span<const float> a, std::span<const float> b);
+
 // Attention for one query head, as an online softmax over the chunks in order: for each chunk,
 // the scores q.k * scale, the running maximum and rescaling of the running sum and output, then
 // each position's weight exp(score - max) added in position order. out = output / sum.
