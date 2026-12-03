@@ -67,6 +67,16 @@ command = "python -m tunvord.reference.convert --model qwen3-0_6b"
 size = 1198181920
 sha256 = "eae65f6a75600d490c41c1ee0fc5d2715ead762298eb883428cf731410a1c0dd"
 
+# The Raspberry Pi's file, quantised by the owner with llama.cpp's llama-quantize (GCC 14.2 in
+# ubuntu:24.04, Release, GGML_NATIVE=OFF, -ffp-contract=off) from the file above. The shared
+# embedding and output matrix, and some layers, are Q6_K; the rest is Q4_K.
+[gguf.qwen3-0_6b-q4_k_m]
+from = "gguf.qwen3-0_6b-bf16-ci"
+tool = "llama_cpp v1.1.0"
+command = "llama-quantize <bf16-ci> <out> Q4_K_M"
+size = 396704320
+sha256 = "7022501ba2f7a97ebe2d1c6cf1a6361674419a7e23c08d053db30c7aed8d39d6"
+
 [gguf.qwen3-1_7b-bf16]
 from = "reference.qwen3-1_7b"
 tool = "llama_cpp v1.1.0"
