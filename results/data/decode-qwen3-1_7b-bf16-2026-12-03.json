@@ -1,0 +1,64 @@
+{
+ "machine": "Core i7-9750H, WSL 2, 6 CPUs",
+ "model": "qwen3-1_7b-bf16",
+ "commit": "5038f48",
+ "decode_bench": [
+  {
+   "isa": "avx2",
+   "threads": 3,
+   "prompt_tokens": 64,
+   "new_tokens": 64,
+   "prompt_ms_per_token": 170.31,
+   "decode_ms_per_token": 217.86,
+   "decode_tokens_per_s": 4.59,
+   "last_token": 315
+  },
+  {
+   "isa": "avx2",
+   "threads": 6,
+   "prompt_tokens": 64,
+   "new_tokens": 64,
+   "prompt_ms_per_token": 185.46,
+   "decode_ms_per_token": 228.35,
+   "decode_tokens_per_s": 4.38,
+   "last_token": 315
+  },
+  {
+   "isa": "avx2",
+   "threads": 1,
+   "prompt_tokens": 64,
+   "new_tokens": 64,
+   "prompt_ms_per_token": 271.06,
+   "decode_ms_per_token": 334.56,
+   "decode_tokens_per_s": 2.99,
+   "last_token": 315
+  },
+  {
+   "isa": "avx2",
+   "threads": 3,
+   "prompt_tokens": 8,
+   "new_tokens": 8,
+   "prompt_ms_per_token": 245.47,
+   "decode_ms_per_token": 278.88,
+   "decode_tokens_per_s": 3.59,
+   "last_token": 220
+  },
+  {
+   "isa": "scalar",
+   "threads": 3,
+   "prompt_tokens": 8,
+   "new_tokens": 8,
+   "prompt_ms_per_token": 2122.21,
+   "decode_ms_per_token": 2538.68,
+   "decode_tokens_per_s": 0.39,
+   "last_token": 220
+  }
+ ],
+ "serve_ms": {
+  "threads": 3,
+  "isa": "avx2",
+  "prompt_21_new_1": 4113,
+  "prompt_21_new_33": 11781,
+  "prompt_24_new_7": 6966
+ }
+}
