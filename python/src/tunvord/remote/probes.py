@@ -8,6 +8,8 @@ the laptop would. Upload the inputs once, then capture, then train (one containe
     modal run python/src/tunvord/remote/probes.py::capture --run NAME --engine-version V --layers 8,14,20 --parts 12
     modal run python/src/tunvord/remote/probes.py::train --run NAME --layers 8,14,20 --windows 1,4,8,16 \\
         --decays 0.001,0.01 --parts 12 --out DIR
+    modal run python/src/tunvord/remote/probes.py::score --probe P --inputs SPLIT.jsonl --data DIR \\
+        --engine-version V --parts 8 --out SCORES.jsonl
 
 Every function has a server-side timeout. Stop each app by its id afterwards and check it shows
 stopped.
@@ -26,6 +28,7 @@ import modal
 VOLUME_NAME = "tunvord-probes"
 MOUNT = Path("/vol")
 CORES = 4
+MODEL = "qwen3-0_6b-q8_0"  # the name the score files carry
 # Modal's client is only partly typed at these calls, so they go through Any.
 _from_registry: Any = modal.Image.from_registry  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 image: modal.Image = (
@@ -76,7 +79,28 @@ def capture_part(
     return {"role": role, "part": part, "tokens": tokens, "seconds": time.time() - started}
 
 
-@app.function(cpu=CORES, memory=24 * 1024, timeout=90 * 60, volumes=VOLUMES)
+@app.function(cpu=CORES, memory=4096, timeout=60 * 60, volumes=VOLUMES)
+def score_part(probe: bytes, lines: str, engine_version: str, pins: dict[str, str]) -> str:
+    for name, digest in pins.items():
+        if sha256(MOUNT / name) != digest:
+            raise ValueError(f"{name} on the volume doesn't match its SHA-256")
+    with tempfile.TemporaryDirectory() as scratch:
+        at = Path(scratch)
+        (at / "probe").write_bytes(probe)
+        (at / f"{MODEL}.gguf").symlink_to(MOUNT / "model.gguf")
+        (at / "in.jsonl").write_text(lines, encoding="utf-8")
+        # fmt: off
+        subprocess.run(
+            [MOUNT / "tunvord", "score", "--model", at / f"{MODEL}.gguf", "--probe", at / "probe",
+             "--input", at / "in.jsonl", "--output", at / "out.jsonl", "--threads", str(CORES), "--isa", "avx2",
+             "--engine-version", engine_version],
+            check=True,
+        )
+        # fmt: on
+        return (at / "out.jsonl").read_text(encoding="utf-8")
+
+
+@app.function(cpu=CORES, memory=24 * 1024, timeout=2 * 60 * 60, volumes=VOLUMES)
 def train_layer(
     run: str, layer: int, windows: str, decays: str, parts: int, epochs: int, seed: int
 ) -> dict[str, bytes]:
@@ -122,6 +146,22 @@ def capture(run: str, data: str, engine_version: str, layers: str, parts: int) -
     results: list[dict[str, Any]] = list(capture_part.starmap(jobs))
     print(json.dumps(results, indent=1))
     print(f"{sum(r['tokens'] for r in results)} tokens, {sum(r['seconds'] for r in results):.0f} s")
+
+
+@app.local_entrypoint()
+def score(probe: str, inputs: str, data: str, engine_version: str, parts: int, out: str) -> None:
+    """The score file `tunvord score` would write for `inputs`, its lines in the same order."""
+    print(f"app id: {app.app_id}")
+    pins = json.loads(Path(data, "pins.json").read_text(encoding="utf-8"))
+    pins = {name: pins[name] for name in ("tunvord", "model.gguf")}
+    lines = Path(inputs).read_text(encoding="utf-8").splitlines(keepends=True)
+    content = Path(probe).read_bytes()
+    jobs = [(content, "".join(lines[part::parts]), engine_version, pins) for part in range(parts)]
+    results: list[list[str]] = [r.splitlines(keepends=True) for r in score_part.starmap(jobs)]
+    if len({r[0] for r in results}) != 1:
+        raise ValueError("the parts' metadata differ")
+    merged = [results[i % parts][1 + i // parts] for i in range(len(lines))]
+    Path(out).write_text(results[0][0] + "".join(merged), encoding="utf-8")
 
 
 @app.local_entrypoint()

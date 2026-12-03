@@ -1,7 +1,7 @@
 """The held-out result of a calibrated probe, against bars that were committed beforehand.
 
-    python -m tunvord.probes.evaluate --probe P --baseline-train T.jsonl --m1 S.jsonl --m1-last S.jsonl \\
-        --m2 S.jsonl --seed-commit HASH --out RESULT.json
+    python -m tunvord.probes.evaluate --probe P --baseline-train CAPTURE/manifest.json... --data DIR \\
+        --m1 S.jsonl --m1-last S.jsonl --m2 S.jsonl --seed-commit HASH --out RESULT.json
 
 M-1 is the in-distribution test, M-2 the hard negatives, M-3 the window-max probe against the
 last-token one, M-4 the probe against a baseline that sees only a prompt's length and shape. Every
@@ -93,7 +93,9 @@ def bootstrap_difference(labels: Array, a: Array, b: Array, seed: int) -> tuple[
 
 
 def bootstrap_auroc(labels: Array, a: Array, seed: int) -> tuple[float, float, float]:
-    return bootstrap_difference(labels, a, np.zeros(len(a)), seed)
+    # A constant score's AUROC is 0.5.
+    value, low, high = bootstrap_difference(labels, a, np.zeros(len(a)), seed)
+    return value + 0.5, low + 0.5, high + 0.5
 
 
 def rates(scores: ScoreFile, threshold: float) -> dict[str, Any]:
@@ -128,7 +130,9 @@ def read_texts(path: Path) -> dict[str, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tunvord.probes.evaluate")
     parser.add_argument("--probe", type=Path, required=True)
-    parser.add_argument("--baseline-train", type=Path, required=True, help="a score file of the training set")
+    parser.add_argument(
+        "--baseline-train", type=Path, nargs="+", required=True, help="the training capture's manifests"
+    )
     parser.add_argument("--data", type=Path, required=True, help="directory with the splits' JSONL files")
     for name in ("--m1", "--m1-last", "--m2"):
         parser.add_argument(name, type=Path, required=True)
@@ -154,9 +158,13 @@ def main(argv: list[str] | None = None) -> int:
     hard = m2_rates["benign"]["all"]
     m3 = bootstrap_difference(m1.labels, m1.scores, last.scores, seed)
 
-    trained = read_scores(args.baseline_train)
+    trained = [e for path in args.baseline_train for e in json.loads(path.read_text(encoding="utf-8"))["examples"]]
+    train_tokens, train_labels = (np.array([e[key] for e in trained]) for key in ("tokens", "label"))
     train_texts, test_texts = read_texts(args.data / "train.jsonl"), read_texts(args.data / "test_m1.jsonl")
-    w, mean, std = fit_logistic(shape_features(trained.tokens, [train_texts[i] for i in trained.ids]), trained.labels)
+    # Fitted on matched pairs too: on the rest it would learn a length difference the test set lacks.
+    fitted = matched(train_labels, train_tokens)
+    features = shape_features(train_tokens, [train_texts[str(e["id"])] for e in trained])
+    w, mean, std = fit_logistic(features[fitted], train_labels[fitted])
     x = shape_features(m1.tokens, [test_texts[i] for i in m1.ids])
     shape = np.c_[(x - mean) / std, np.ones(len(x))] @ w
     pairs = matched(m1.labels, m1.tokens)

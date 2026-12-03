@@ -19,6 +19,8 @@ node_modules/
 !/tests/fixtures/*.gguf
 !/tests/fuzz/corpus/gguf/*.gguf
 !/tests/fixtures/*.safetensors
+# and trained probes, which are a few kilobytes
+!/results/data/**/*.probe.safetensors
 # The MLflow store is rebuildable from committed manifests
 /mlruns/
 mlflow.db

@@ -215,5 +215,8 @@ def test_bootstrap_bounds_hold_the_estimate() -> None:
     labels = np.array([0, 1] * 100)
     good = labels + rng.normal(0, 0.4, 200)
     value, low, high = evaluate.bootstrap_difference(labels, good, rng.normal(size=200), 5)
+    alone = evaluate.bootstrap_auroc(labels, good, 5)
+    assert alone[0] == train.auroc(labels, good)
+    assert alone[1] < alone[0] < alone[2] <= 1
     assert low < value < high
     assert low > 0.2
