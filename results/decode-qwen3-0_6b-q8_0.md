@@ -13,4 +13,4 @@
 
 SIMD rows use 64 prompt and 64 new tokens; scalar rows use 8 and 8, because they're slow, so the two aren't a like-for-like speedup. Only the matrix products have SIMD kernels: attention, norms, RoPE, SiLU and activation quantisation are still scalar.
 
-The Raspberry Pi 4 hasn't been measured.
+The Raspberry Pi 4 runs the Q4_K_M file instead: `pi4-qwen3-0_6b-q4_k_m.md`.

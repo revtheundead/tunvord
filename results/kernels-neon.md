@@ -37,4 +37,4 @@ Same runner, one thread, medians of 5 runs on 2026-12-02: kernel-bench run 46962
 
 ## The Raspberry Pi 4
 
-The Raspberry Pi 4's Cortex-A72 is slower, and its ratio may differ: **not measured yet**.
+Whole-model speed is in `pi4-qwen3-0_6b-q4_k_m.md`. The kernels' ratio to the scalar reference isn't measured there.

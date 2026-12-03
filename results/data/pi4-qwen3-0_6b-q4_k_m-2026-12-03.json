@@ -1,0 +1,102 @@
+{
+ "board": "Raspberry Pi 4 Model B Rev 1.5",
+ "binary_sha256": "b259dd883261d8735694fb583f9135beb6d89e0d6f0997d6f38435e8b6fd56ce",
+ "model": "qwen3-0_6b-q4_k_m",
+ "memory_mib_before": {
+  "total": 905,
+  "available": 692,
+  "swap_used": 0
+ },
+ "memory_mib_after": {
+  "available": 595,
+  "swap_used": 68
+ },
+ "server_kib": {
+  "VmHWM": 518944,
+  "RssAnon": 129324,
+  "RssFile": 389620
+ },
+ "temp_c": {
+  "before": 52.5,
+  "after": 56.9
+ },
+ "throttled": "0x0",
+ "events": [
+  {
+   "time": "2026-12-03T00:11:30.221Z",
+   "level": "info",
+   "event": "memory.plan",
+   "context": 1024,
+   "streams": 1,
+   "kv_tokens": 1024,
+   "kv_mib": 112,
+   "limit_mib": 678,
+   "limit_from": "MemAvailable",
+   "why": "4 streams of 4096 positions (1.8 GiB of KV cache and buffers) would not fit in the 170 MiB left of 678 MiB (MemAvailable) after the model, so 1 stream of 1024 positions (113 MiB of KV cache and buffers)"
+  },
+  {
+   "time": "2026-12-03T00:11:30.679Z",
+   "level": "info",
+   "event": "model.loaded",
+   "model": "qwen3-0_6b-q4_k_m",
+   "layers": 28,
+   "hidden": 1024,
+   "vocab": 151936,
+   "chat_template": true,
+   "kv_tokens": 1024,
+   "kv_mib": 112,
+   "ms": 457
+  },
+  {
+   "time": "2026-12-03T00:11:30.684Z",
+   "level": "info",
+   "event": "listening",
+   "host": "127.0.0.1",
+   "port": 8080,
+   "auth": false,
+   "thinking_default": false,
+   "max_streams": 1,
+   "context": 1024,
+   "threads": 4,
+   "threads_from": "4 physical cores among 4 allowed CPUs",
+   "spin": true,
+   "isa": "neon"
+  },
+  {
+   "time": "2026-12-03T00:11:59.713Z",
+   "level": "info",
+   "event": "request",
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "status": 200,
+   "ms": 8134,
+   "finish": "stop",
+   "prompt_tokens": 24,
+   "completion_tokens": 7
+  },
+  {
+   "time": "2026-12-03T00:12:14.612Z",
+   "level": "info",
+   "event": "request",
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "status": 200,
+   "ms": 1912,
+   "finish": "length",
+   "prompt_tokens": 21,
+   "completion_tokens": 1
+  },
+  {
+   "time": "2026-12-03T00:12:26.049Z",
+   "level": "info",
+   "event": "request",
+   "method": "POST",
+   "path": "/v1/chat/completions",
+   "status": 200,
+   "ms": 6193,
+   "finish": "length",
+   "prompt_tokens": 21,
+   "completion_tokens": 33
+  }
+ ]
+}
