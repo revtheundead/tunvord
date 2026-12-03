@@ -64,9 +64,12 @@ Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), manag
 |---|---|---|---|
 | `numpy` | locked, at least 2.5.5 | BSD-3-Clause | base install: arrays |
 | `safetensors` | locked, at least 0.8.0 | Apache-2.0 | base install: tensor files |
-| `torch` (CPU wheels) | 2.15.0 | BSD-3-Clause | `reference` extra |
+| `torch` (CPU wheels) | 2.15.0 | BSD-3-Clause | `reference` and `train` extras |
 | `transformers` | 5.24.1 | Apache-2.0 | `reference` extra |
 | `huggingface-hub` | 2.5.0 | Apache-2.0 | `reference` extra: pinned downloads |
+| `pyarrow` | 26.0.1 | Apache-2.0 | `train` extra: reads the pinned Parquet datasets. [PyPI](https://pypi.org/project/pyarrow/26.0.1/), checked 2026-12-03 |
+| `scipy` | 1.18.1 | BSD-3-Clause | `train` extra: binomial and beta quantiles for thresholds and bounds. [PyPI](https://pypi.org/project/scipy/1.18.1/), checked 2026-12-03 |
+| `hulder` | 0.4.0 | Apache-2.0 | dev group: the monitor gate, and the contract test of the threshold rule. [PyPI](https://pypi.org/project/hulder/0.4.0/), checked 2026-12-03 |
 | `hatchling` | 1.33.0 | MIT | build backend |
 | `pytest` | 9.2.0 | MIT | tests |
 | `ruff` | 0.17.6 | MIT | Python lint and format |
@@ -88,11 +91,16 @@ Pinned in `models.toml` by revision, size and SHA-256.
 
 ## Data
 
-Pinned in `models.toml` by size and SHA-256, downloaded when needed and never committed.
+The books are pinned in `models.toml`, the probe datasets in `python/src/tunvord/probes/sources.json`, by revision, size and SHA-256. Downloaded when needed and never committed.
 
 | Name | Licence | Job |
 |---|---|---|
 | Project Gutenberg 1342, 2229, 17489, 2000 and 23962 (Pride and Prejudice, Faust, Les Misérables I, Don Quijote, Journey to the West) | public domain in the United States; Project Gutenberg's licence covers its trademark and headers, which are stripped | the correctness text set: 128-token windows teacher-forced through the engine and transformers |
+| `S-Labs/prompt-injection-dataset`, revision `002a9dd1` | MIT (its card gives no provenance) | probe training, calibration and test |
+| `3nesdeniz/agentic-prompt-injection-boundary-pairs`, revision `a5682e75` | CC-BY-4.0, Enes Deniz, doi:10.5281/zenodo.21378693 | probe calibration and test, never training |
+| `3nesdeniz/guardrail-hard-negatives`, revision `d060b592` | CC-BY-4.0, Enes Deniz | probe training, calibration and test |
+| `leolee99/NotInject`, revision `847ae76c` | MIT | probe calibration and test, never training |
+| Indirect-injection templates written by `Qwen/Qwen3-8B`, revision `b968826d` (`tunvord.remote.indirect`) | Apache-2.0 model | probe training, calibration and test |
 
 ## CI actions
 
