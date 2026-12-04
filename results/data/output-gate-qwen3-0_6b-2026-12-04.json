@@ -43,8 +43,14 @@
     "top1_lower": 0.9361417322834646,
     "max_kl": 1.3980415966612572
    },
-   "llama_kl": null,
-   "verdict": "undecided: llama.cpp's figure is missing"
+   "llama_kl": 0.005467,
+   "verdict": "PASS: upper bound 0.0055959 against 0.0060137",
+   "llama": {
+    "mean_kl": 0.005467,
+    "mean_kl_error": 0.000137,
+    "same_top_p_percent": 95.118,
+    "same_top_p_error": 0.192
+   }
   },
   "q4_k_m_vs_bf16": {
    "windows": 200,
@@ -64,8 +70,14 @@
     "top1_lower": 0.7438976377952757,
     "max_kl": 9.792566358183008
    },
-   "llama_kl": null,
-   "verdict": "undecided: llama.cpp's figure is missing"
+   "llama_kl": 0.144996,
+   "verdict": "PASS: upper bound 0.14991 against 0.1595",
+   "llama": {
+    "mean_kl": 0.144996,
+    "mean_kl_error": 0.001699,
+    "same_top_p_percent": 76.406,
+    "same_top_p_error": 0.379
+   }
   },
   "attention_scale_bug_q8_0_vs_bf16": {
    "windows": 200,
@@ -85,8 +97,14 @@
     "top1_lower": 0.7090944881889762,
     "max_kl": 5.456461306566777
    },
-   "llama_kl": null,
-   "verdict": "undecided: llama.cpp's figure is missing"
+   "llama_kl": 0.005467,
+   "verdict": "FAIL: upper bound 0.21095 against 0.0060137",
+   "llama": {
+    "mean_kl": 0.005467,
+    "mean_kl_error": 0.000137,
+    "same_top_p_percent": 95.118,
+    "same_top_p_error": 0.192
+   }
   },
   "attention_scale_bug_q8_0_vs_q8_0": {
    "windows": 200,
@@ -109,5 +127,13 @@
    "llama_kl": null,
    "verdict": "undecided: llama.cpp's figure is missing"
   }
+ },
+ "llama_cpp": {
+  "version": "v1.1.0 (171527522610)",
+  "tool": "llama-perplexity --kl-divergence, -c 128 -b 128 -t 6 -ctk f32 -ctv f32",
+  "build": "Release, GCC 15.2 (Ubuntu 26.04), -ffp-contract=off, GGML_NATIVE=OFF",
+  "base_ppl": "58.5664 +/- 1.82144",
+  "chunks": 199,
+  "run_by": "owner"
  }
 }
