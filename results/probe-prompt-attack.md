@@ -2,6 +2,8 @@
 
 A linear probe on the residual stream that scores a prompt for prompt injection. It **misses its detection bar**: at the calibrated threshold it flags 20% of the test attacks, against a bar of 80%. Every other bar passes. It is not ready to use as a detector.
 
+A [second attempt](probe-prompt-attack-2.md), with other training data and fresh tests, is recorded separately. This page stays as the first result.
+
 ## The bars
 
 Fixed, with the probes, the data splits and the evaluation code, before any calibration or test prompt was scored.
