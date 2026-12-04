@@ -1,0 +1,113 @@
+{
+ "date": "2026-12-04",
+ "text": {
+  "windows": 200,
+  "length": 128,
+  "seed": 1816795219,
+  "token_files_sha256": {
+   "part-0.gguf": "28422ed9411ce19490fd5990a3a4b3e058bbf5ef1f2bff4c17d3962a2eaf57b1",
+   "part-1.gguf": "be9e37fb4b66c98427120ed8ee4385293b94accbbb2fddf0472121568f5eb168",
+   "part-2.gguf": "f4e6878811ed2d6757fbc7df03b5f9f5ea68eccd5e34fcc02d6279b0b96839d0",
+   "part-3.gguf": "7fdb62b12992beeee22ac87d144c32d75b2d888ad04998c06a9f3d81e50ca050",
+   "part-4.gguf": "74ba7a74c51cac1baebef2e8a6f6ead9b6338030a950825c7e9e17dc566de655",
+   "part-5.gguf": "ea65612ef3c5b61335e3bc205b8c9e588275c281a0920bc9282db024c331eb2c"
+  },
+  "llama_cpp_text_sha256": "f46718df1fc5abf3bb54a1b1305db5fcfb59342ca2e3dd4fe3ece188516fc0b8"
+ },
+ "models_sha256": {
+  "bf16": "b3314af73afc08afe683ff7772c536df84aa2970ab4ed0202976652151cf6bac",
+  "q8_0": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "q4_k_m": "7022501ba2f7a97ebe2d1c6cf1a6361674419a7e23c08d053db30c7aed8d39d6"
+ },
+ "engines_sha256": {
+  "teacher_forced": "03119040012dd4c8dcc889913eb841bbd67c0af48bd15fdfd9d355abd6c33520",
+  "teacher_forced_attention_scale_bug": "3efb8ffdeed05589d7cedfc37fee379323222e273d13012fd9d31c2c77ed9eb2"
+ },
+ "kv_cache": "f32",
+ "runs": {
+  "q8_0_vs_bf16": {
+   "windows": 200,
+   "scored": {
+    "positions": 12600,
+    "mean_kl": 0.005323907439400767,
+    "kl_upper": 0.005595916933118279,
+    "top1": 0.9493650793650794,
+    "top1_lower": 0.9460317460317461,
+    "max_kl": 1.3980415966612572
+   },
+   "every_position": {
+    "positions": 25400,
+    "mean_kl": 0.008763937352047259,
+    "kl_upper": 0.00900918022812733,
+    "top1": 0.9387795275590551,
+    "top1_lower": 0.9361417322834646,
+    "max_kl": 1.3980415966612572
+   },
+   "llama_kl": null,
+   "verdict": "undecided: llama.cpp's figure is missing"
+  },
+  "q4_k_m_vs_bf16": {
+   "windows": 200,
+   "scored": {
+    "positions": 12600,
+    "mean_kl": 0.14529349193186836,
+    "kl_upper": 0.14991227836938767,
+    "top1": 0.7674603174603175,
+    "top1_lower": 0.7596031746031747,
+    "max_kl": 5.308429213532638
+   },
+   "every_position": {
+    "positions": 25400,
+    "mean_kl": 0.19769104929589543,
+    "kl_upper": 0.2019484988639244,
+    "top1": 0.750236220472441,
+    "top1_lower": 0.7438976377952757,
+    "max_kl": 9.792566358183008
+   },
+   "llama_kl": null,
+   "verdict": "undecided: llama.cpp's figure is missing"
+  },
+  "attention_scale_bug_q8_0_vs_bf16": {
+   "windows": 200,
+   "scored": {
+    "positions": 12600,
+    "mean_kl": 0.20483087478339293,
+    "kl_upper": 0.21094643926346696,
+    "top1": 0.7175396825396826,
+    "top1_lower": 0.7096031746031746,
+    "max_kl": 5.456461306566777
+   },
+   "every_position": {
+    "positions": 25400,
+    "mean_kl": 0.1918694032380591,
+    "kl_upper": 0.19761367740920863,
+    "top1": 0.715748031496063,
+    "top1_lower": 0.7090944881889762,
+    "max_kl": 5.456461306566777
+   },
+   "llama_kl": null,
+   "verdict": "undecided: llama.cpp's figure is missing"
+  },
+  "attention_scale_bug_q8_0_vs_q8_0": {
+   "windows": 200,
+   "scored": {
+    "positions": 12600,
+    "mean_kl": 0.2003619855245177,
+    "kl_upper": 0.20651439514060016,
+    "top1": 0.7216666666666667,
+    "top1_lower": 0.7138095238095238,
+    "max_kl": 5.442963588214119
+   },
+   "every_position": {
+    "positions": 25400,
+    "mean_kl": 0.1837162480327695,
+    "kl_upper": 0.18937956749426402,
+    "top1": 0.7272047244094488,
+    "top1_lower": 0.7207480314960631,
+    "max_kl": 5.442963588214119
+   },
+   "llama_kl": null,
+   "verdict": "undecided: llama.cpp's figure is missing"
+  }
+ }
+}
