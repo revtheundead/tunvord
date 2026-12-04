@@ -1,0 +1,90 @@
+# The monitor gate: a change that moves the monitor's decisions beyond tolerance, or that moves
+# scores without committing the new ones, doesn't pass. See python/src/tunvord/gate/monitor.py.
+name: monitor-gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # A label or an edited description can carry a reviewer's decision on an INCONCLUSIVE result.
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor-gate-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.10"
+
+jobs:
+  monitor-gate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      # A pull request is compared with where it left its base branch, a push with the commit
+      # before it. The scores there are the reference.
+      - name: What to compare with, and whether anything gated changed
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base=$(git merge-base "$PR_BASE" HEAD)
+          else
+            base=$(git rev-parse --verify --quiet "$BEFORE^{commit}" || git rev-parse HEAD^)
+          fi
+          echo "commit=$base" | tee -a "$GITHUB_OUTPUT"
+          python3 .github/scripts/changes.py "$base" HEAD | tee -a "$GITHUB_OUTPUT"
+      - if: steps.base.outputs.gate != 'true'
+        run: echo "Nothing this gate covers changed." | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.base.outputs.gate == 'true'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - if: steps.base.outputs.gate == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            .cache/fetchcontent
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'cmake/deps.cmake') }}
+      - if: steps.base.outputs.gate == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .cache/ci-models/gate
+          key: monitor-gate-model-${{ hashFiles('src/cli/catalog.cpp') }}
+      - name: Build the engine
+        if: steps.base.outputs.gate == 'true'
+        run: |
+          python3 scripts/toolchain.py fetch cmake ninja
+          .cache/toolchain/cmake/bin/cmake --preset gcc-release
+          .cache/toolchain/cmake/bin/cmake --build --preset gcc-release --target tunvord
+      # The commit under test picks the prompts. On a pull request that is its own head, not the
+      # merge commit, so a rerun picks the same ones. Two thread counts, one fixed ISA.
+      - name: Score the picked prompts again
+        if: steps.base.outputs.gate == 'true'
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          uv sync --locked
+          engine=build/gcc-release/src/cli/tunvord
+          read -r model probe < <(python3 -c "import json; g = json.load(open('results/data/monitor-gate/gate.json')); print(g['model'], g['probe'])")
+          "$engine" pull "$model" --models-dir .cache/ci-models/gate
+          uv run --no-sync python -m tunvord.gate.monitor pick --commit "$COMMIT" --out picks.jsonl
+          for threads in 2 1; do
+            "$engine" score --model ".cache/ci-models/gate/$model.gguf" --probe "$probe" --input picks.jsonl --output "rescored-$threads.jsonl" --threads "$threads" --isa avx2 --engine-version "0.0.0+${COMMIT::7}"
+          done
+      - name: Gate
+        if: steps.base.outputs.gate == 'true'
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ steps.base.outputs.commit }}
+        run: uv run --no-sync python -m tunvord.gate.monitor check --commit "$COMMIT" --base "$BASE" --rescored rescored-2.jsonl rescored-1.jsonl --event "$GITHUB_EVENT_PATH"

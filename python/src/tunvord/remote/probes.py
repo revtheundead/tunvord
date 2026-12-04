@@ -80,10 +80,13 @@ def capture_part(
 
 
 @app.function(cpu=CORES, memory=4096, timeout=60 * 60, volumes=VOLUMES)
-def score_part(probe: bytes, lines: str, engine_version: str, pins: dict[str, str]) -> str:
+def score_part(
+    probe: bytes, lines: str, engine_version: str, pins: dict[str, str], threads: int, options: list[str]
+) -> str:
     for name, digest in pins.items():
         if sha256(MOUNT / name) != digest:
             raise ValueError(f"{name} on the volume doesn't match its SHA-256")
+    engine = next(MOUNT / name for name in pins if name != "model.gguf")
     with tempfile.TemporaryDirectory() as scratch:
         at = Path(scratch)
         (at / "probe").write_bytes(probe)
@@ -91,9 +94,9 @@ def score_part(probe: bytes, lines: str, engine_version: str, pins: dict[str, st
         (at / "in.jsonl").write_text(lines, encoding="utf-8")
         # fmt: off
         subprocess.run(
-            [MOUNT / "tunvord", "score", "--model", at / f"{MODEL}.gguf", "--probe", at / "probe",
-             "--input", at / "in.jsonl", "--output", at / "out.jsonl", "--threads", str(CORES), "--isa", "avx2",
-             "--engine-version", engine_version],
+            [engine, "score", "--model", at / f"{MODEL}.gguf", "--probe", at / "probe",
+             "--input", at / "in.jsonl", "--output", at / "out.jsonl", "--threads", str(threads), "--isa", "avx2",
+             "--engine-version", engine_version, *options],
             check=True,
         )
         # fmt: on
@@ -150,14 +153,36 @@ def capture(run: str, data: str, engine_version: str, layers: str, parts: int) -
 
 
 @app.local_entrypoint()
-def score(probe: str, inputs: str, data: str, engine_version: str, parts: int, out: str) -> None:
-    """The score file `tunvord score` would write for `inputs`, its lines in the same order."""
+def score(
+    probe: str,
+    inputs: str,
+    data: str,
+    engine_version: str,
+    parts: int,
+    out: str,
+    engine: str = "",
+    threads: int = CORES,
+    options: str = "",
+) -> None:
+    """The score file `tunvord score` would write for `inputs`, its lines in the same order.
+
+    `engine` is a binary to use instead of the uploaded one, `options` further arguments for it.
+    """
     print(f"app id: {app.app_id}")
     pins = json.loads(Path(data, "pins.json").read_text(encoding="utf-8"))
     pins = {name: pins[name] for name in ("tunvord", "model.gguf")}
+    if engine:
+        digest = sha256(Path(engine))
+        with volume.batch_upload(force=True) as upload_batch:
+            batch: Any = upload_batch
+            batch.put_file(engine, f"/engines/{digest}")
+        del pins["tunvord"]
+        pins[f"engines/{digest}"] = digest
     lines = Path(inputs).read_text(encoding="utf-8").splitlines(keepends=True)
     content = Path(probe).read_bytes()
-    jobs = [(content, "".join(lines[part::parts]), engine_version, pins) for part in range(parts)]
+    jobs = [
+        (content, "".join(lines[part::parts]), engine_version, pins, threads, options.split()) for part in range(parts)
+    ]
     results: list[list[str]] = [r.splitlines(keepends=True) for r in score_part.starmap(jobs)]
     if len({r[0] for r in results}) != 1:
         raise ValueError("the parts' metadata differ")

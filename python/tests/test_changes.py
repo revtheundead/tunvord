@@ -3,7 +3,7 @@
 import changes
 import pytest
 
-ALL = {"code": True, "tsan": True, "slice": True, "fuzz": True}
+ALL = {"code": True, "tsan": True, "slice": True, "gate": True, "fuzz": True}
 NONE = dict.fromkeys(ALL, False)
 
 
@@ -14,9 +14,11 @@ NONE = dict.fromkeys(ALL, False)
         ([], NONE),
         (["scripts/toolchain.py"], NONE | {"code": True}),
         (["python/src/tunvord/reference/convert.py"], NONE | {"code": True, "slice": True}),
-        (["src/kernels/rows.cpp"], NONE | {"code": True, "slice": True}),
-        (["docs/a.md", "src/chat/lexer.cpp"], NONE | {"code": True, "fuzz": True}),
-        (["src/model/model.cpp"], NONE | {"code": True, "tsan": True, "slice": True}),
+        (["src/kernels/rows.cpp"], NONE | {"code": True, "slice": True, "gate": True}),
+        (["docs/a.md", "src/chat/lexer.cpp"], NONE | {"code": True, "gate": True, "fuzz": True}),
+        (["results/data/monitor-gate/current/scores.jsonl"], NONE | {"code": True, "gate": True}),
+        (["src/server/server.cpp"], NONE | {"code": True, "tsan": True, "fuzz": True}),
+        (["src/model/model.cpp"], NONE | {"code": True, "tsan": True, "slice": True, "gate": True}),
         (["results/data/run.json"], NONE | {"code": True}),
         (["cmake/deps.cmake"], ALL),
         ([".github/workflows/ci.yml"], ALL),
@@ -33,6 +35,7 @@ def test_a_pull_request_always_runs_the_slice():
         "code": False,
         "tsan": False,
         "slice": True,
+        "gate": False,
         "fuzz": False,
     }
 

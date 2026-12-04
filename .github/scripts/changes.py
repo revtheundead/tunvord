@@ -2,7 +2,7 @@
 
     python3 .github/scripts/changes.py BASE HEAD [--pull-request] >> "$GITHUB_OUTPUT"
 
-Prints code=, tsan=, slice= and fuzz= as true or false. `code` (builds, clang-tidy, Arm) is
+Prints code=, tsan=, slice=, gate= and fuzz= as true or false. `code` (builds, clang-tidy, Arm) is
 false only when every changed path is documentation. With no BASE, or one that isn't an ancestor
 of HEAD, everything runs. A pull request always runs the slice. Standard library only.
 """
@@ -22,7 +22,14 @@ GROUPS = {
         r"^(src/(kernels|gguf|model)/|tests/tools/pr_slice\.cpp|tests/fixtures/pr-slice-"
         r"|python/src/tunvord/reference/(convert|pr_slice)\.py|models\.toml|" + BUILD + ")"
     ),
-    "fuzz": re.compile(r"^(src/(gguf|tokenizer|chat|server)/|tests/fuzz/|scripts/fuzz_smoke\.sh|" + BUILD + ")"),
+    "gate": re.compile(
+        r"^(src/(kernels|gguf|tokenizer|chat|model|observe|monitor|runtime)/|src/cli/(offline|catalog)"
+        r"|results/data/monitor-gate/|results/data/.*calibrated\.probe\.safetensors$"
+        r"|python/src/tunvord/(gate|probes/probefile)|uv\.lock$|\.github/workflows/monitor-gate\.yml|" + BUILD + ")"
+    ),
+    "fuzz": re.compile(
+        r"^(src/(gguf|tokenizer|chat|observe|monitor|server)/|tests/fuzz/|scripts/fuzz_smoke\.sh|" + BUILD + ")"
+    ),
 }
 
 

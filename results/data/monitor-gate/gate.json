@@ -1,0 +1,8 @@
+{
+  "model": "qwen3-0_6b-q8_0",
+  "model_sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "probe": "results/data/probe-m2b/prompt-attack-calibrated.probe.safetensors",
+  "probe_sha256": "65b8ac5d895f5949e6cb8e4603c9d107c492d11033225aaccebcbb01f942b814",
+  "data_sha256": "650841ef0abe6b1e8f112646e3af91e36ccb80cec8f60b9eb0e2e90080cbfe28",
+  "isa": "avx2"
+}
