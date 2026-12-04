@@ -1,4 +1,4 @@
-#include "tunvord/cli/sha256.hpp"
+#include "tunvord/server/sha256.hpp"
 
 #include <psa/crypto.h>
 
@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace tunvord::cli {
+namespace tunvord::server {
 
 namespace {
 
@@ -69,6 +69,12 @@ std::string Sha256::hex() {
     return out;
 }
 
+std::string sha256_text(std::string_view bytes) {
+    Sha256 hash;
+    hash.update(bytes.data(), bytes.size());
+    return hash.hex();
+}
+
 std::expected<std::string, HashError> sha256_file(const std::filesystem::path& path,
                                                   const std::function<void(std::uint64_t)>& progress) {
     std::ifstream in(path, std::ios::binary);
@@ -93,4 +99,4 @@ std::expected<std::string, HashError> sha256_file(const std::filesystem::path& p
     return hash.hex();
 }
 
-}  // namespace tunvord::cli
+}  // namespace tunvord::server

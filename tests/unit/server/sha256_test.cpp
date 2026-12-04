@@ -1,4 +1,4 @@
-#include "tunvord/cli/sha256.hpp"
+#include "tunvord/server/sha256.hpp"
 
 #include <gtest/gtest.h>
 
@@ -9,7 +9,7 @@
 
 namespace {
 
-using tunvord::cli::Sha256;
+using tunvord::server::Sha256;
 
 std::string digest(const std::string& message) {
     Sha256 h;
@@ -42,12 +42,12 @@ TEST(Sha256, FilesHashLikeTheirBytes) {
     const std::string content(9 * 1024 * 1024 + 7, 'q');  // more than two read blocks
     std::ofstream(path, std::ios::binary) << content;
     std::uint64_t last = 0;
-    const auto got = tunvord::cli::sha256_file(path, [&](std::uint64_t done) { last = done; });
+    const auto got = tunvord::server::sha256_file(path, [&](std::uint64_t done) { last = done; });
     std::filesystem::remove(path);
     ASSERT_TRUE(got);
     EXPECT_EQ(*got, digest(content));
     EXPECT_EQ(last, content.size());
-    EXPECT_FALSE(tunvord::cli::sha256_file(path));  // gone now
+    EXPECT_FALSE(tunvord::server::sha256_file(path));  // gone now
 }
 
 }  // namespace

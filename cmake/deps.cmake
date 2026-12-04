@@ -47,3 +47,10 @@ FetchContent_Declare(mbedtls
   URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2
   URL_HASH SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
   EXCLUDE_FROM_ALL SYSTEM)
+
+# The monitor policy file, monitors.toml (header-only). Its own CMake project is skipped.
+FetchContent_Declare(tomlplusplus
+  URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.5.1.tar.gz
+  URL_HASH SHA256=4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b
+  SOURCE_SUBDIR header-only
+  EXCLUDE_FROM_ALL SYSTEM)

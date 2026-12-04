@@ -18,13 +18,13 @@
 #include "flags.hpp"
 #include "tunvord/cli/catalog.hpp"
 #include "tunvord/cli/pull.hpp"
-#include "tunvord/cli/sha256.hpp"
 #include "tunvord/kernels/kernels.hpp"
 #include "tunvord/model/prompt.hpp"
 #include "tunvord/monitor/probe.hpp"
 #include "tunvord/observe/observe.hpp"
 #include "tunvord/runtime/cpu.hpp"
 #include "tunvord/runtime/engine.hpp"
+#include "tunvord/server/sha256.hpp"
 #include "tunvord/version.hpp"
 
 namespace tunvord::cli {
@@ -282,7 +282,7 @@ int capture(const Flags& flags, Options o) {
         return fail(o.output + " isn't empty");
     }
     fs::create_directories(o.output);
-    auto digest = sha256_file(o.model);
+    auto digest = server::sha256_file(o.model);
     if (!digest) {
         return fail(digest.error().message);
     }
@@ -312,7 +312,7 @@ int capture(const Flags& flags, Options o) {
         if (auto ok = writer.finish(path); !ok) {
             return std::unexpected(ok.error().message);
         }
-        auto hash = sha256_file(path);
+        auto hash = server::sha256_file(path);
         if (!hash) {
             return std::unexpected(hash.error().message);
         }
@@ -368,7 +368,7 @@ int score(const Flags& flags, Options o) {
         return fail(probe.error().message);
     }
     const bool calibrated = probe->calibration.has_value();
-    auto digest = sha256_file(o.model);
+    auto digest = server::sha256_file(o.model);
     if (!digest) {
         return fail(digest.error().message);
     }

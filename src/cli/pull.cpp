@@ -6,7 +6,7 @@
 #include <fstream>
 #include <system_error>
 
-#include "tunvord/cli/sha256.hpp"
+#include "tunvord/server/sha256.hpp"
 #include "tunvord/version.hpp"
 
 namespace tunvord::cli {
@@ -44,7 +44,7 @@ std::expected<fs::path, PullError> pull(const CatalogEntry& entry, const PullOpt
     // since the disk may have changed it.
     if (fs::exists(final_path)) {
         if (fs::file_size(final_path) == entry.size) {
-            auto digest = sha256_file(final_path, [&](std::uint64_t done) {
+            auto digest = server::sha256_file(final_path, [&](std::uint64_t done) {
                 if (options.progress) {
                     options.progress(done, entry.size);
                 }
@@ -57,7 +57,7 @@ std::expected<fs::path, PullError> pull(const CatalogEntry& entry, const PullOpt
     }
 
     // Resume: hash what an earlier attempt left, then ask for the rest.
-    Sha256 hash;
+    server::Sha256 hash;
     std::uint64_t have = fs::exists(part) ? fs::file_size(part) : 0;
     if (have > entry.size) {
         fs::remove(part, ec);
@@ -114,7 +114,7 @@ std::expected<fs::path, PullError> pull(const CatalogEntry& entry, const PullOpt
             if (restart) {
                 out.close();
                 out.open(part, std::ios::binary | std::ios::trunc);
-                hash = Sha256();
+                hash = server::Sha256();
                 got = 0;
                 restart = false;
                 have = 0;

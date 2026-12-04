@@ -23,12 +23,14 @@
 #include "tunvord/cli/catalog.hpp"
 #include "tunvord/cli/offline.hpp"
 #include "tunvord/cli/pull.hpp"
-#include "tunvord/cli/sha256.hpp"
 #include "tunvord/kernels/kernels.hpp"
+#include "tunvord/monitor/policy.hpp"
 #include "tunvord/runtime/cpu.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/runtime/memory.hpp"
+#include "tunvord/server/audit.hpp"
 #include "tunvord/server/server.hpp"
+#include "tunvord/server/sha256.hpp"
 #include "tunvord/version.hpp"
 
 namespace tunvord::cli {
@@ -68,6 +70,11 @@ Serves the model over an OpenAI-compatible HTTP API.
   --max-connections N      connection threads (default 32)
   --request-timeout S      seconds a request may take, queue included (default 600)
   --drain-timeout S        seconds running requests get to finish on SIGTERM (default 30)
+  --monitors FILE          a policy file: the monitors to run and what their alarms do
+  --audit-dir DIR          keep an audit log of every request in DIR; tunvord audit verify checks it
+  --audit-prompts          the audit log keeps every request's whole text (default: on an alarm, the
+                           span that caused it)
+  --audit-no-text          the audit log keeps no text at all
   --log-format json|text   default: text on a terminal, JSON otherwise
   --log-level LEVEL        error, warn, info (default) or debug
 )";
@@ -78,8 +85,48 @@ std::string trim(std::string_view s) {
     return b == std::string_view::npos ? std::string() : std::string(s.substr(b, e - b + 1));
 }
 
+// Reads the policy, its probes and the judge's key. Returns what is wrong, or nothing.
+std::string load_monitors(const std::string& file, runtime::EngineOptions& eo, server::Oversight& oversight) {
+    auto policy = monitor::load_policy(file);
+    if (!policy) {
+        return policy.error().message;
+    }
+    for (const auto& m : policy->monitors) {
+        const auto& c = m.probe->calibration;
+        if (!m.threshold && !c) {
+            return "monitor \"" + m.name +
+                   "\": its probe has no calibrated threshold; calibrate it, or set \"threshold\"";
+        }
+        if (!m.threshold && c && c->model_sha256 != eo.model_sha256) {
+            return "monitor \"" + m.name +
+                   "\": its threshold was calibrated on another model file (SHA-256 " + c->model_sha256 +
+                   "); calibrate it on this one, or set \"threshold\"";
+        }
+        eo.probes.push_back(m.probe);
+    }
+    if (policy->judge) {
+        if (const auto& key_file = policy->judge->api_key_file; !key_file.empty()) {
+            std::ifstream in(fs::path(file).parent_path() / key_file);
+            std::string key((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            oversight.judge_api_key = trim(key);
+            if (oversight.judge_api_key.empty()) {
+                return "can't read the judge's key from " + key_file;
+            }
+        } else if (const auto& name = policy->judge->api_key_env; !name.empty()) {
+            const char* env = std::getenv(name.c_str());
+            oversight.judge_api_key = env == nullptr ? std::string() : trim(env);
+            if (oversight.judge_api_key.empty()) {
+                return "the judge's key isn't in the environment variable " + name;
+            }
+        }
+    }
+    oversight.policy = std::make_shared<const monitor::Policy>(std::move(*policy));
+    return {};
+}
+
 int serve(std::span<const std::string_view> args) {
-    static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help", "--verify"};
+    static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help", "--verify",
+                                                       "--audit-prompts", "--audit-no-text"};
     static const std::vector<std::string> kValued = {"--model",
                                                      "--alias",
                                                      "--host",
@@ -102,7 +149,9 @@ int serve(std::span<const std::string_view> args) {
                                                      "--spin",
                                                      "--isa",
                                                      "--models-dir",
-                                                     "--sha256"};
+                                                     "--sha256",
+                                                     "--monitors",
+                                                     "--audit-dir"};
     auto parsed = parse_flags(args, kSwitches, kValued);
     if (!parsed) {
         return usage_error(parsed.error());
@@ -254,6 +303,19 @@ int serve(std::span<const std::string_view> args) {
         so.api_key = trim(env);
     }
 
+    server::Oversight oversight;
+    if (flags.has("--audit-prompts") && flags.has("--audit-no-text")) {
+        return usage_error("--audit-prompts and --audit-no-text can't be used together");
+    }
+    if ((flags.has("--audit-prompts") || flags.has("--audit-no-text")) && !flags.get("--audit-dir")) {
+        return usage_error("--audit-prompts and --audit-no-text need --audit-dir");
+    }
+    if (flags.has("--audit-prompts")) {
+        oversight.audit_text = server::AuditText::prompt;
+    } else if (flags.has("--audit-no-text")) {
+        oversight.audit_text = server::AuditText::none;
+    }
+
     server::LogFormat format = isatty(STDERR_FILENO) != 0 ? server::LogFormat::text : server::LogFormat::json;
     if (auto v = flags.get("--log-format")) {
         if (*v != "json" && *v != "text") {
@@ -281,7 +343,7 @@ int serve(std::span<const std::string_view> args) {
         const std::string want = pinned != nullptr ? std::string(pinned->sha256) : expected_sha.value_or("");
         log.log(server::LogLevel::info, "verify.start", {{"file", model_file}});
         const auto start = std::chrono::steady_clock::now();
-        auto digest = sha256_file(model_file);
+        auto digest = server::sha256_file(model_file);
         const auto ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start)
                 .count();
@@ -338,6 +400,51 @@ int serve(std::span<const std::string_view> args) {
              {"limit_from", limit ? limit->source : "none"},
              {"why", plan->reason}});
 
+    if (flags.get("--monitors") || flags.get("--audit-dir")) {
+        // The audit log names the exact model file and engine, and a calibrated threshold holds for
+        // one model file only.
+        const auto start = std::chrono::steady_clock::now();
+        auto model_sha = server::sha256_file(model_file);
+        auto engine_sha = server::sha256_file("/proc/self/exe");
+        if (!model_sha || !engine_sha) {
+            log.log(server::LogLevel::error, "hash_failed",
+                    {{"error", (model_sha ? engine_sha : model_sha).error().message}});
+            return 1;
+        }
+        eo.model_sha256 = *model_sha;
+        oversight.about = {{"model_sha256", *model_sha},
+                           {"engine", "tunvord " + std::string(version)},
+                           {"engine_sha256", *engine_sha},
+                           {"isa", kernels::isa_name(kernels::active_isa())}};
+        log.log(server::LogLevel::info, "model.hashed",
+                {{"sha256", *model_sha},
+                 {"ms", std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - start)
+                            .count()}});
+    }
+    if (auto file = flags.get("--monitors")) {
+        std::string problem = load_monitors(*file, eo, oversight);
+        if (!problem.empty()) {
+            log.log(server::LogLevel::error, "monitors.load_failed", {{"error", problem}});
+            return 1;
+        }
+        for (const auto& m : oversight.policy->monitors) {
+            log.log(server::LogLevel::info, "monitor",
+                    {{"name", m.name},
+                     {"action", std::string(monitor::to_string(m.action))},
+                     {"scorer_sha256", m.probe->sha256},
+                     {"threshold_set_by_hand", m.threshold.has_value()}});
+        }
+    }
+    if (auto dir = flags.get("--audit-dir")) {
+        auto audit = server::AuditLog::open(*dir);
+        if (!audit) {
+            log.log(server::LogLevel::error, "audit.open_failed", {{"error", audit.error().message}});
+            return 1;
+        }
+        oversight.audit = std::move(*audit);
+    }
+
     const auto load_start = std::chrono::steady_clock::now();
     auto engine = runtime::Engine::open(model_file, eo);
     if (!engine) {
@@ -360,7 +467,7 @@ int serve(std::span<const std::string_view> args) {
           std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - load_start)
               .count()}});
 
-    server::Server server(**engine, so, log);
+    server::Server server(**engine, so, log, std::move(oversight));
     auto port_bound = server.bind();
     if (!port_bound) {
         log.log(server::LogLevel::error, "listen_failed", {{"error", port_bound.error().message}});
@@ -412,6 +519,43 @@ Hashes each model and compares it with its pin: a name is a pulled model; a file
 with --sha256 if given, otherwise with any pinned model of the same size, and its hash printed.
 Exits 1 if any doesn't match.
 )";
+
+constexpr std::string_view kAuditHelp = R"(Usage: tunvord audit verify DIR [--partial]
+
+Checks every file of the audit log in DIR: each line's hash, the chain between lines and between
+files. Exits 1 at the first break. It detects corruption and accidental edits, not someone who
+rewrites the whole chain, nor lines cut off the end: compare the last record it prints with one
+noted earlier.
+
+  --partial   the oldest files may be gone
+)";
+
+int audit_command(std::span<const std::string_view> args) {
+    auto parsed = parse_flags(args, {"--help", "--partial"}, {});
+    if (!parsed) {
+        return usage_error(parsed.error(), "audit");
+    }
+    if (parsed->has("--help")) {
+        (void)std::fwrite(kAuditHelp.data(), 1, kAuditHelp.size(), stdout);
+        return 0;
+    }
+    if (parsed->positional.size() != 2 || parsed->positional[0] != "verify") {
+        return usage_error("it is tunvord audit verify DIR", "audit");
+    }
+    auto sum = server::verify_audit(parsed->positional[1], parsed->has("--partial"));
+    if (!sum) {
+        (void)std::fprintf(stderr, "tunvord: the audit log doesn't check: %s\n", sum.error().message.c_str());
+        return 1;
+    }
+    (void)std::printf("%zu files, %llu requests, records %llu to %llu: the chain is whole\nlast record %s\n",
+                      sum->files, static_cast<unsigned long long>(sum->records),
+                      static_cast<unsigned long long>(sum->first_seq),
+                      static_cast<unsigned long long>(sum->last_seq), sum->last_hash.c_str());
+    if (sum->torn_end) {
+        (void)std::printf("the newest file ends in part of a line, as after a crash\n");
+    }
+    return 0;
+}
 
 // Progress on one line when stderr is a terminal, every 10% otherwise.
 std::function<void(std::uint64_t, std::uint64_t)> progress_printer(const std::string& label) {
@@ -512,7 +656,7 @@ int verify_command(std::span<const std::string_view> args) {
             file = model_path(dir, *entry);
         }
         const auto start = std::chrono::steady_clock::now();
-        auto digest = sha256_file(file);
+        auto digest = server::sha256_file(file);
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         if (!digest) {
@@ -560,6 +704,9 @@ int run(std::span<const std::string_view> args) {
         if (args[0] == "verify") {
             return verify_command(args.subspan(1));
         }
+        if (args[0] == "audit") {
+            return audit_command(args.subspan(1));
+        }
         if (args[0] == "capture" || args[0] == "score") {
             return offline_command(args[0], args.subspan(1));
         }
@@ -571,6 +718,7 @@ int run(std::span<const std::string_view> args) {
         "Usage: tunvord serve --model FILE|NAME [options]\n"
         "       tunvord capture --model FILE|NAME --layers L,... --input FILE.jsonl --output DIR\n"
         "       tunvord score --model FILE|NAME --probe FILE --input FILE.jsonl --output FILE.jsonl\n"
+        "       tunvord audit verify DIR\n"
         "       tunvord pull NAME\n"
         "       tunvord verify NAME|FILE...\n"
         "       tunvord models\n"

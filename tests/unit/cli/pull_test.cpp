@@ -13,7 +13,7 @@
 #include <string>
 #include <thread>
 
-#include "tunvord/cli/sha256.hpp"
+#include "tunvord/server/sha256.hpp"
 
 namespace {
 
@@ -22,7 +22,7 @@ using tunvord::cli::CatalogEntry;
 using tunvord::cli::PullOptions;
 
 std::string sha_of(const std::string& s) {
-    tunvord::cli::Sha256 h;
+    tunvord::server::Sha256 h;
     h.update(s.data(), s.size());
     return h.hex();
 }

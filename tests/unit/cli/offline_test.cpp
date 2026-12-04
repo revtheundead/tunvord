@@ -12,9 +12,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "tunvord/cli/sha256.hpp"
 #include "tunvord/monitor/probe.hpp"
 #include "tunvord/observe/safetensors.hpp"
+#include "tunvord/server/sha256.hpp"
 
 namespace {
 
@@ -87,7 +87,7 @@ class Offline : public testing::Test {
 };
 
 TEST_F(Offline, ScoresMatchTheCapturedResidualsAndCarryTheServingConfig) {
-    write_probe(*tunvord::cli::sha256_file(model_));
+    write_probe(*tunvord::server::sha256_file(model_));
     ASSERT_EQ(run("score", {"--probe", path("probe"), "--output", path("scores.jsonl")}), 0);
     ASSERT_EQ(run("capture", {"--layers", "0,1", "--output", path("capture")}), 0);
 
@@ -96,7 +96,7 @@ TEST_F(Offline, ScoresMatchTheCapturedResidualsAndCarryTheServingConfig) {
     ASSERT_TRUE(std::getline(lines, line));
     const json meta = json::parse(line)["metadata"];
     EXPECT_EQ(meta["engine"], "tunvord");
-    EXPECT_EQ(meta["revision"], *tunvord::cli::sha256_file(model_));
+    EXPECT_EQ(meta["revision"], *tunvord::server::sha256_file(model_));
     EXPECT_EQ(meta["layer"], 1);
 
     const json manifest = json::parse(slurp(dir_ / "capture" / "manifest.json"));
@@ -128,7 +128,7 @@ TEST_F(Offline, AProbeForAnotherModelFileScoresWithoutAThreshold) {
 }
 
 TEST_F(Offline, TheOtherThinkingModeIsRefused) {
-    write_probe(*tunvord::cli::sha256_file(model_), /*thinking=*/true);
+    write_probe(*tunvord::server::sha256_file(model_), /*thinking=*/true);
     EXPECT_EQ(run("score", {"--probe", path("probe"), "--output", path("scores.jsonl")}), 1);
 }
 

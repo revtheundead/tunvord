@@ -383,6 +383,9 @@ void Engine::step(Running& r) {
                     r.readings.push_back(std::move(*reading));
                 }
             }
+            if (!options_.probes.empty()) {
+                r.job->push(PromptRead{r.readings});
+            }
             // Prompt monitors read no reply tokens, so the reply runs without them.
             r.observer = observe::Observer(config().layers);
             if (r.request.consumer) {

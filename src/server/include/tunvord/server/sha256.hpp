@@ -8,9 +8,10 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 
 // SHA-256 through Mbed TLS's PSA crypto API: no hashing code of our own.
-namespace tunvord::cli {
+namespace tunvord::server {
 
 class Sha256 {
   public:
@@ -30,6 +31,9 @@ class Sha256 {
     std::unique_ptr<State> state_;
 };
 
+// The SHA-256 of some bytes.
+[[nodiscard]] std::string sha256_text(std::string_view bytes);
+
 struct HashError {
     std::string message;
 };
@@ -38,4 +42,4 @@ struct HashError {
 [[nodiscard]] std::expected<std::string, HashError> sha256_file(
     const std::filesystem::path& path, const std::function<void(std::uint64_t)>& progress = {});
 
-}  // namespace tunvord::cli
+}  // namespace tunvord::server

@@ -14,6 +14,8 @@
 #include "tunvord/chat/template.hpp"
 #include "tunvord/model/prompt.hpp"
 #include "tunvord/server/access.hpp"
+#include "tunvord/server/judge.hpp"
+#include "tunvord/server/sha256.hpp"
 
 namespace tunvord::server {
 
@@ -74,6 +76,9 @@ struct Server::Impl {
     runtime::Engine& engine;
     ServerOptions options;
     Logger& log;
+    Oversight oversight;
+    std::optional<Judge> judge;
+    std::string policy_sha256;
     httplib::Server http;
     std::string model_id;
     std::int64_t started = unix_now();
@@ -82,11 +87,18 @@ struct Server::Impl {
     std::mutex shutdown_mutex;
     bool shut_down = false;
 
-    Impl(runtime::Engine& e, ServerOptions o, Logger& l)
+    Impl(runtime::Engine& e, ServerOptions o, Logger& l, Oversight v)
         : engine(e),
           options(std::move(o)),
           log(l),
+          oversight(std::move(v)),
           model_id(options.model_alias.empty() ? e.name() : options.model_alias) {
+        if (oversight.policy) {
+            policy_sha256 = sha256_text(oversight.policy->text);
+            if (oversight.policy->judge) {
+                judge.emplace(*oversight.policy->judge, oversight.judge_api_key);
+            }
+        }
         routes();
     }
 
@@ -114,9 +126,138 @@ struct Server::Impl {
     void models(httplib::Response& res) const;
 
     enum class Api : std::uint8_t { chat, completion };
+    // What the monitors decided about one request, and what its audit record will say.
+    struct Verdict {
+        bool blocked = false;
+        bool alarm = false;             // a monitor the client hears about acted
+        Json seen = Json::array();      // for the client
+        Json recorded = Json::array();  // for the audit log
+    };
+    struct Audited {
+        Line line;
+        std::string id;
+        bool stream = false;
+        std::vector<std::int32_t> prompt;  // for the cause spans
+        Json content;                      // the request's text, for a judge and --audit-prompts
+    };
+    [[nodiscard]] std::string cause_text(const std::vector<std::int32_t>& prompt,
+                                         const monitor::Score& score) const;
+    // Without `ask` (the client has gone) no judge is asked, which counts as a judge failure.
+    [[nodiscard]] Verdict decide(const Audited& about, const std::vector<monitor::Reading>& readings,
+                                 bool ask = true) const;
+    // One record for one request. False if it could not be written.
+    bool record(const Audited& about, const Verdict& verdict, const runtime::Finish& finish) const;
+    [[nodiscard]] Json tunvord_object(const Audited& about, const Verdict& verdict) const;
+
     void generate(const httplib::Request& req, httplib::Response& res, Clock::time_point start, Api api,
-                  runtime::Request request, const Common& common);
+                  runtime::Request request, const Common& common, Json content);
 };
+
+std::string Server::Impl::cause_text(const std::vector<std::int32_t>& prompt,
+                                     const monitor::Score& score) const {
+    const std::size_t end = std::min(score.end, prompt.size());
+    const std::size_t begin = std::min(score.begin, end);
+    return engine.tokenizer().decode(std::span(prompt).subspan(begin, end - begin));
+}
+
+Server::Impl::Verdict Server::Impl::decide(const Audited& about,
+                                           const std::vector<monitor::Reading>& readings, bool ask) const {
+    Verdict v;
+    if (!oversight.policy) {
+        return v;
+    }
+    for (const auto& m : oversight.policy->monitors) {
+        const auto reading = std::ranges::find(readings, m.name, &monitor::Reading::name);
+        const auto d = monitor::decide(m, reading == readings.end() ? nullptr : &*reading);
+        const bool acts = d.acts(m);
+        Json entry = {{"name", m.name},
+                      {"outcome", std::string(monitor::to_string(d.outcome))},
+                      {"action", acts ? Json(std::string(monitor::to_string(m.action))) : Json(nullptr)},
+                      {"score", d.score ? Json(static_cast<double>(d.score->value)) : Json(nullptr)},
+                      {"threshold", d.threshold ? Json(*d.threshold) : Json(nullptr)},
+                      {"calibrated", d.calibrated},
+                      {"cause", d.score ? Json::array({d.score->begin, d.score->end}) : Json(nullptr)}};
+        Json kept = entry;
+        kept["scorer_sha256"] = m.probe->sha256;
+        bool blocks = acts && m.action == monitor::Action::block;
+        if (acts && d.score && oversight.audit_text != AuditText::none) {
+            kept["cause_text"] = cause_text(about.prompt, *d.score);
+        }
+        if (acts && m.action == monitor::Action::escalate && judge && d.score) {
+            // The operator's own words and the model's earlier replies aren't what is judged.
+            Json judged = Json::array();
+            for (const auto& message : about.content) {
+                const auto role = message.value("role", "");
+                if (role != "system" && role != "assistant") {
+                    judged.push_back(message);
+                }
+            }
+            JudgeAnswer answer{std::nullopt, {}, "the client had gone", 0};
+            if (ask) {
+                answer = judge->ask({std::move(judged), m.name, d.score->value, d.threshold,
+                                     cause_text(about.prompt, *d.score)});
+            }
+            blocks = answer.block.value_or(!m.fail_open);
+            Json result = {
+                {"prompt_sha256", Judge::prompt_sha256()},
+                {"verdict", answer.block ? Json(*answer.block ? "block" : "allow") : Json(nullptr)},
+                {"failure", answer.block ? Json(nullptr) : Json(answer.failure)},
+                {"fail_mode", m.fail_open ? "open" : "closed"},
+                {"ms", answer.ms}};
+            log.log(answer.block ? LogLevel::info : LogLevel::warn, "escalate",
+                    {{"request_id", about.line.request_id},
+                     {"trace_id", about.line.trace_id},
+                     {"monitor", m.name},
+                     {"verdict", result["verdict"]},
+                     {"failure", result["failure"]},
+                     {"ms", answer.ms}});
+            if (oversight.audit_text == AuditText::prompt) {
+                result["reason"] = answer.reason;
+            }
+            kept["judge"] = std::move(result);
+        }
+        entry["blocked"] = blocks;
+        kept["blocked"] = blocks;
+        v.blocked = v.blocked || blocks;
+        if (m.action != monitor::Action::log) {
+            v.alarm = v.alarm || acts;
+            v.seen.push_back(std::move(entry));
+        }
+        v.recorded.push_back(std::move(kept));
+    }
+    return v;
+}
+
+Json Server::Impl::tunvord_object(const Audited& about, const Verdict& verdict) const {
+    return {{"trace_id", about.line.trace_id}, {"monitors", verdict.seen}};
+}
+
+bool Server::Impl::record(const Audited& about, const Verdict& verdict, const runtime::Finish& finish) const {
+    if (!oversight.audit) {
+        return true;
+    }
+    Json r = oversight.about;
+    r["request_id"] = about.line.request_id;
+    r["trace_id"] = about.line.trace_id;
+    r["id"] = about.id;
+    r["path"] = about.line.path;
+    r["model"] = model_id;
+    r["stream"] = about.stream;
+    r["policy_sha256"] = policy_sha256.empty() ? Json(nullptr) : Json(policy_sha256);
+    r["outcome"] = verdict.blocked ? "blocked" : std::string(runtime::to_string(finish.reason));
+    r["prompt_tokens"] = finish.usage.prompt_tokens;
+    r["completion_tokens"] = verdict.blocked ? 0 : finish.usage.completion_tokens;
+    r["monitors"] = verdict.recorded;
+    if (oversight.audit_text == AuditText::prompt) {
+        r["prompt"] = about.content;
+    }
+    auto ok = oversight.audit->append(r);
+    if (!ok) {
+        log.log(LogLevel::error, "audit.failed",
+                {{"request_id", about.line.request_id}, {"error", ok.error().message}});
+    }
+    return ok.has_value();
+}
 
 void Server::Impl::send_error(httplib::Response& res, const ApiError& error) const {
     res.status = error.status;
@@ -271,7 +412,7 @@ void Server::Impl::chat(const httplib::Request& req, httplib::Response& res) {
     request.split_thinking = true;
     request.enable_thinking = parsed->enable_thinking;
     request.thinking_budget = parsed->thinking_budget;
-    generate(req, res, start, Api::chat, std::move(request), parsed->common);
+    generate(req, res, start, Api::chat, std::move(request), parsed->common, std::move(parsed->messages));
 }
 
 void Server::Impl::completion(const httplib::Request& req, httplib::Response& res) {
@@ -298,17 +439,32 @@ void Server::Impl::completion(const httplib::Request& req, httplib::Response& re
         }
         request.prompt = std::move(*ids);
     } else {
+        parsed->prompt_text = engine.tokenizer().decode(parsed->prompt_ids);
         request.prompt = std::move(parsed->prompt_ids);
     }
     request.sampling = parsed->common.sampling;
     request.max_tokens = parsed->common.max_tokens.value_or(0);
     request.stop = parsed->common.stop;
     request.top_logprobs = parsed->common.top_logprobs;
-    generate(req, res, start, Api::completion, std::move(request), parsed->common);
+    Json content = Json::array({{{"role", "user"}, {"content", parsed->prompt_text}}});
+    generate(req, res, start, Api::completion, std::move(request), parsed->common, std::move(content));
 }
 
 void Server::Impl::generate(const httplib::Request& req, httplib::Response& res, Clock::time_point start,
-                            Api api, runtime::Request request, const Common& common) {
+                            Api api, runtime::Request request, const Common& common, Json content) {
+    if (oversight.audit && oversight.audit->failed()) {
+        // Nothing runs unrecorded: the log says why, and a restart checks the files.
+        send_error(res, server_error(503, "the audit log can't be written", "audit_unavailable"));
+        log_request(req, res, start);
+        return;
+    }
+    auto audited = std::make_shared<Audited>();
+    audited->line = line(req, res, start);
+    audited->stream = common.stream;
+    audited->content = std::move(content);
+    if (oversight.policy) {
+        audited->prompt = request.prompt;
+    }
     auto submitted = engine.submit(std::move(request));
     if (!submitted) {
         const auto& r = submitted.error();
@@ -326,13 +482,14 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
     const std::shared_ptr<runtime::Job>& job = *submitted;
     const ResponseInfo info{(api == Api::chat ? "chatcmpl-" : "cmpl-") + random_hex(24), unix_now(), model_id,
                             options.reasoning_field};
+    audited->id = info.id;
     if (!common.ignored.empty()) {
         res.set_header("x-tunvord-ignored", join(common.ignored));
     }
     const auto& tok = engine.tokenizer();
 
-    auto outcome_fields = [](const runtime::Finish& f) -> LogFields {
-        return {{"finish", std::string(runtime::to_string(f.reason))},
+    auto outcome_fields = [](const runtime::Finish& f, const Verdict& v) -> LogFields {
+        return {{"finish", v.blocked ? "blocked" : std::string(runtime::to_string(f.reason))},
                 {"prompt_tokens", f.usage.prompt_tokens},
                 {"completion_tokens", f.usage.completion_tokens}};
     };
@@ -356,6 +513,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
     if (!common.stream) {
         Reply reply;
         runtime::Finish finish;
+        Verdict verdict;
         for (;;) {
             auto event = job->next(std::chrono::milliseconds(200));
             if (!event) {
@@ -368,18 +526,38 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                 reply.add(*delta);
                 continue;
             }
+            if (const auto* read = std::get_if<runtime::PromptRead>(&*event)) {
+                verdict = decide(*audited, read->readings);
+                if (verdict.blocked) {
+                    job->cancel();
+                }
+                continue;
+            }
             finish = std::get<runtime::Finish>(std::move(*event));
             break;
         }
-        if (auto e = finish_error(finish)) {
+        if (verdict.blocked) {
+            reply = {};
+            finish.usage.completion_tokens = 0;
+            finish.usage.reasoning_tokens = 0;
+        }
+        const bool recorded = record(*audited, verdict, finish);
+        if (!recorded) {
+            send_error(res, server_error(503, "the audit log can't be written", "audit_unavailable"));
+        } else if (auto e = verdict.blocked ? std::nullopt : finish_error(finish)) {
             send_error(res, *e);
         } else {
-            const Json out = api == Api::chat
-                                 ? chat_response(info, reply, finish, common.logprobs, tok)
-                                 : completion_response(info, reply, finish, common.logprobs, tok);
+            Json out = api == Api::chat ? chat_response(info, reply, finish, common.logprobs, tok)
+                                        : completion_response(info, reply, finish, common.logprobs, tok);
+            if (verdict.blocked) {
+                mark_blocked(out);
+            }
+            if (oversight.policy) {
+                out["tunvord"] = tunvord_object(*audited, verdict);
+            }
             res.set_content(dump(out), "application/json");
         }
-        log_request(req, res, start, outcome_fields(finish));
+        log_request(req, res, start, outcome_fields(finish, verdict));
         return;
     }
 
@@ -388,13 +566,18 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
         std::shared_ptr<runtime::Job> job;
         bool first = true;
         bool ended = false;
+        bool decided = false;
+        bool recorded = false;
         std::size_t text_offset = 0;
         runtime::Finish finish;
+        Verdict verdict;
         ResponseInfo info;
+        std::shared_ptr<Audited> about;
     };
     auto st = std::make_shared<Stream>();
     st->job = job;
     st->info = info;
+    st->about = audited;
     ++open_streams;
     res.set_header("Cache-Control", "no-cache");
     res.set_header("X-Accel-Buffering", "no");
@@ -410,7 +593,25 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                 if (!event) {
                     return write(sink, ": keep-alive\n\n");  // a comment line; clients ignore it
                 }
+                if (const auto* read = std::get_if<runtime::PromptRead>(&*event)) {
+                    st->verdict = decide(*st->about, read->readings);
+                    st->decided = true;
+                    if (st->verdict.blocked) {
+                        st->job->cancel();
+                    }
+                    if (!st->verdict.alarm) {
+                        return true;
+                    }
+                    Json chunk = api == Api::chat ? chat_chunk(about, runtime::Delta{}, false, false, tok)
+                                                  : completion_chunk(about, runtime::Delta{}, nullptr, false,
+                                                                     st->text_offset, tok);
+                    chunk["tunvord"] = tunvord_object(*st->about, st->verdict);
+                    return write(sink, sse(chunk));
+                }
                 if (auto* delta = std::get_if<runtime::Delta>(&*event)) {
+                    if (st->verdict.blocked) {
+                        return true;
+                    }
                     std::string out;
                     if (api == Api::chat) {
                         if (st->first || !delta->content.empty() || !delta->reasoning.empty() ||
@@ -429,19 +630,37 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                 st->finish = std::get<runtime::Finish>(std::move(*event));
                 st->ended = true;
                 std::string out;
-                if (auto e = finish_error(st->finish)) {
+                const bool blocked = st->verdict.blocked;
+                if (blocked) {
+                    st->finish.usage.completion_tokens = 0;
+                    st->finish.usage.reasoning_tokens = 0;
+                }
+                auto finishing = [&](Json chunk) {
+                    if (blocked) {
+                        mark_blocked(chunk);
+                    }
+                    if (oversight.policy) {
+                        chunk["tunvord"] = tunvord_object(*st->about, st->verdict);
+                    }
+                    return sse(chunk);
+                };
+                st->recorded = true;
+                if (!record(*st->about, st->verdict, st->finish)) {
+                    out = sse(
+                        to_json(server_error(503, "the audit log can't be written", "audit_unavailable")));
+                } else if (auto e = blocked ? std::nullopt : finish_error(st->finish)) {
                     if (st->finish.reason == runtime::FinishReason::cancelled) {
                         sink.done();
                         return true;
                     }
                     out = sse(to_json(*e));
                 } else if (api == Api::chat) {
-                    out = sse(chat_final_chunk(about, st->finish));
+                    out = finishing(chat_final_chunk(about, st->finish));
                     if (include_usage) {
                         out += sse(chat_usage_chunk(about, st->finish.usage));
                     }
                 } else {
-                    out = sse(
+                    out = finishing(
                         completion_chunk(about, runtime::Delta{}, &st->finish, false, st->text_offset, tok));
                     if (include_usage) {
                         out += sse(completion_usage_chunk(about, st->finish.usage));
@@ -469,7 +688,13 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                         }
                     }
                 }
-                log_request(l, 200, outcome_fields(st->finish));
+                if (!st->recorded) {
+                    if (!st->decided) {
+                        st->verdict = decide(*st->about, st->finish.readings, false);
+                    }
+                    (void)record(*st->about, st->verdict, st->finish);
+                }
+                log_request(l, 200, outcome_fields(st->finish, st->verdict));
             } catch (...) {
                 st->job->cancel();
             }
@@ -521,8 +746,8 @@ void Server::Impl::detokenize(const httplib::Request& req, httplib::Response& re
 
 // ---- Server ----
 
-Server::Server(runtime::Engine& engine, ServerOptions options, Logger& logger)
-    : impl_(std::make_unique<Impl>(engine, std::move(options), logger)) {}
+Server::Server(runtime::Engine& engine, ServerOptions options, Logger& logger, Oversight oversight)
+    : impl_(std::make_unique<Impl>(engine, std::move(options), logger, std::move(oversight))) {}
 
 Server::~Server() {
     if (impl_->http.is_running()) {

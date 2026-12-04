@@ -471,6 +471,8 @@ std::string finish_reason(runtime::FinishReason reason) {
     return reason == runtime::FinishReason::length ? "length" : "stop";
 }
 
+void mark_blocked(Json& response) { response["choices"][0]["finish_reason"] = "content_filter"; }
+
 Json usage_json(const runtime::Usage& usage) {
     return {{"prompt_tokens", usage.prompt_tokens},
             {"completion_tokens", usage.completion_tokens},

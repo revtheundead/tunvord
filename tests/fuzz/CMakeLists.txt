@@ -15,6 +15,7 @@ tunvord_fuzz_target(tokenizer LIBS tunvord::model)
 tunvord_fuzz_target(template LIBS tunvord::chat)
 tunvord_fuzz_target(request LIBS tunvord::server)
 tunvord_fuzz_target(probe LIBS tunvord::monitor)
+tunvord_fuzz_target(policy LIBS tunvord::monitor)
 
 # cpp-httplib's own fuzzers for the server, its header parser and its multipart parser, built
 # from the pinned release as they come.

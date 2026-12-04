@@ -55,6 +55,7 @@ Pinned in `cmake/deps.cmake` by URL and SHA-256, downloaded into `.cache/fetchco
 | `nlohmann_json` | 3.12.0 | MIT | JSON parsing and building; pinned now, used from the first parser | [GitHub release asset](https://github.com/nlohmann/json/releases/tag/v3.12.0) |
 | `httplib` | 0.69.0 | MIT | the HTTP server for the OpenAI API and the client for `tunvord pull`, header-only, TLS through Mbed TLS | [GitHub tag archive](https://github.com/yhirose/cpp-httplib/releases/tag/v0.69.0), checked 2026-12-01 |
 | `mbedtls` | 4.1.2 (4.1 LTS, supported to March 2029) | Apache-2.0 OR GPL-2.0-or-later (used under Apache-2.0) | TLS for `tunvord pull`, and the SHA-256 that checks model files | [GitHub release asset](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2), checked 2026-12-01 against the release's sha256sum file |
+| `tomlplusplus` | 3.5.1 | MIT | the monitor policy file, header-only | [GitHub tag archive](https://github.com/marzer/tomlplusplus/releases/tag/v3.5.1), checked 2026-12-04 |
 
 ## Python
 
@@ -91,7 +92,7 @@ Pinned in `models.toml` by revision, size and SHA-256.
 
 ## Data
 
-The books are pinned in `models.toml`, the probe datasets in `python/src/tunvord/probes/sources.json`, by revision, size and SHA-256. Downloaded when needed and never committed.
+The books are pinned in `models.toml`, the probe datasets in `python/src/tunvord/probes/sources.json`, by revision, size and SHA-256. Downloaded when needed. The only text committed is the short calibration prompts the monitor gate scores again (`results/data/monitor-gate/prompts.jsonl`: S-Labs and the generated ones).
 
 | Name | Licence | Job |
 |---|---|---|

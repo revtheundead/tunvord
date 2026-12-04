@@ -7,8 +7,10 @@
 #include <string>
 #include <vector>
 
+#include "tunvord/monitor/policy.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/server/api.hpp"
+#include "tunvord/server/audit.hpp"
 #include "tunvord/server/log.hpp"
 
 // The OpenAI-compatible HTTP server.
@@ -23,6 +25,11 @@
 // request into an engine Request, submits it, and reads the job's events: a stream writes each
 // one as it arrives (with a comment line every 15 s so proxies keep the connection open), and a
 // whole reply waits for the end. A client that goes away cancels its job.
+//
+// With a monitor policy, each request's monitors decide once its prompt is in, before any of the
+// reply is sent. Flagged results go in the reply's `tunvord` object. A blocked reply ends with
+// finish_reason "content_filter" and no text. While a judge is asked, the reply is generated and
+// held, so a request the judge allows loses no more time than the judge takes.
 namespace tunvord::server {
 
 struct ServerOptions {
@@ -40,13 +47,23 @@ struct ServerOptions {
     std::size_t max_body_bytes = std::size_t{16} << 20U;
 };
 
+// The monitors' actions and the audit log. Without a policy no monitor acts; without a log nothing
+// is recorded.
+struct Oversight {
+    std::shared_ptr<const monitor::Policy> policy;  // its probes are the engine's, in the same order
+    std::string judge_api_key;
+    std::shared_ptr<AuditLog> audit;
+    AuditText audit_text = AuditText::cause;
+    Json about = Json::object();  // what every record says: the build, the model's hash, the ISA
+};
+
 struct ServerError {
     std::string message;
 };
 
 class Server {
   public:
-    Server(runtime::Engine& engine, ServerOptions options, Logger& logger);
+    Server(runtime::Engine& engine, ServerOptions options, Logger& logger, Oversight oversight = {});
     Server(const Server&) = delete;
     Server& operator=(const Server&) = delete;
     Server(Server&&) = delete;

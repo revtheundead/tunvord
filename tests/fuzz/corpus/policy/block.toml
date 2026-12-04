@@ -1,0 +1,6 @@
+version = 1
+[[monitor]]
+name = "prompt-attack"
+probe = "p.safetensors"
+action = "block"
+uncalibrated = "pass"

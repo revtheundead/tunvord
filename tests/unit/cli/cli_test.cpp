@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -22,6 +23,16 @@ TEST(Cli, UsageErrorsExitWithTwo) {
     EXPECT_EQ(run({"serve", "--model=m.gguf", "--threads", "0"}), 2);
     EXPECT_EQ(run({"serve", "--model=m.gguf", "--spin", "sometimes"}), 2);
     EXPECT_EQ(run({"serve", "--model=m.gguf", "--isa", "sse9"}), 2);
+}
+
+TEST(Cli, AuditAndMonitorMistakes) {
+    EXPECT_EQ(run({"audit"}), 2);
+    EXPECT_EQ(run({"audit", "check", "dir"}), 2);
+    EXPECT_EQ(run({"audit", "verify", "/nowhere/audit"}), 1);
+    EXPECT_EQ(run({"audit", "--help"}), 0);
+    const std::string model = std::string(TUNVORD_FIXTURES) + "/tiny-qwen3-q8_0.gguf";
+    EXPECT_EQ(run({"serve", "--model", model, "--audit-prompts"}), 2);
+    EXPECT_EQ(run({"serve", "--model", model, "--audit-dir", "x", "--audit-prompts", "--audit-no-text"}), 2);
 }
 
 TEST(Cli, HelpExitsWithZero) { EXPECT_EQ(run({"serve", "--help"}), 0); }

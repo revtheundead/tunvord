@@ -45,6 +45,7 @@ struct Result {
     std::string content;
     std::vector<std::int32_t> tokens;
     Finish finish;
+    std::vector<tunvord::monitor::Reading> read;
 };
 
 Result collect(Job& job) {
@@ -60,6 +61,9 @@ Result collect(Job& job) {
             for (const auto& t : d->tokens) {
                 r.tokens.push_back(t.token);
             }
+        } else if (auto* p = std::get_if<tunvord::runtime::PromptRead>(&*event)) {
+            EXPECT_TRUE(r.tokens.empty()) << "the monitors' results come before the reply";
+            r.read = std::move(p->readings);
         } else {
             r.finish = std::get<Finish>(*event);
             return r;
@@ -223,6 +227,8 @@ TEST(EngineMonitors, APromptGetsTheSameScoreForAnyChunkingThreadsAndCompany) {
         const auto result = collect(*job);
         const auto beside = collect(*other);
         ASSERT_EQ(result.finish.readings.size(), 1U);
+        ASSERT_EQ(result.read.size(), 1U);
+        EXPECT_EQ(result.read[0].score.value, result.finish.readings[0].score.value);
         EXPECT_TRUE(result.finish.readings[0].threshold);
         EXPECT_TRUE(result.finish.readings[0].flagged);
         // A plain prompt isn't what the threshold was calibrated on.

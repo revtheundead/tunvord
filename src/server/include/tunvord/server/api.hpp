@@ -80,6 +80,10 @@ struct Reply {
 // OpenAI's finish_reason for an engine finish that produced a normal reply.
 [[nodiscard]] std::string finish_reason(runtime::FinishReason reason);
 
+// Turns a reply, or the last piece of a stream, into a blocked one: finish_reason
+// "content_filter".
+void mark_blocked(Json& response);
+
 struct ResponseInfo {
     std::string id;
     std::int64_t created = 0;

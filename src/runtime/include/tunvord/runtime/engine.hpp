@@ -75,7 +75,13 @@ struct Finish {
     std::vector<monitor::Reading> readings;
 };
 
-using Event = std::variant<Delta, Finish>;
+// Each prompt monitor's result, sent once, when the prompt is in and before any Delta. Only an
+// engine with probes sends it.
+struct PromptRead {
+    std::vector<monitor::Reading> readings;
+};
+
+using Event = std::variant<Delta, Finish, PromptRead>;
 
 struct Request {
     std::vector<std::int32_t> prompt;

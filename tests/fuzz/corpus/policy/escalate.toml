@@ -1,0 +1,17 @@
+version = 1
+[[monitor]]
+name = "a"
+probe = "p"
+action = "escalate"
+uncalibrated = "block"
+on_judge_failure = "open"
+[[monitor]]
+name = "b"
+probe = "q"
+action = "flag"
+threshold = -1.5
+[judge]
+url = "https://h:1"
+model = "j"
+timeout_ms = 10
+api_key_file = "k"
