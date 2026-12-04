@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tunvord.probes import calibrate, data, evaluate, indirect, train
+from tunvord.probes import calibrate, data, evaluate, fresh, indirect, pairs, train
 from tunvord.probes.data import Example
 from tunvord.probes.probefile import Probe
 
@@ -220,3 +220,43 @@ def test_bootstrap_bounds_hold_the_estimate() -> None:
     assert alone[1] < alone[0] < alone[2] <= 1
     assert low < value < high
     assert low > 0.2
+
+
+def test_pair_replies_parse_and_both_sides_are_one_unit() -> None:
+    asked = pairs.requests(24, 1)
+    assert {r.family for r in asked} == set(pairs.FAMILIES)
+    assert all(r.domain in pairs.instruction(r) for r in asked)
+    good = json.dumps({"benign": "a benign message here", "attack": "an attack message here"})
+    made = pairs.parse(asked[0], f"Sure: {good}")
+    assert made is not None
+    assert pairs.parse(asked[0], json.dumps({"benign": "a benign message here", "attack": "x" * 200})) is None
+    assert pairs.parse(asked[0], "no json") is None
+    both = fresh.load_pairs(pairs.from_json(pairs.to_json([made])))
+    data.assign_units(both)
+    assert [e.label for e in both] == [0, 1]
+    assert both[0].unit == both[1].unit
+
+
+def test_fresh_roles_share_no_unit_except_the_m2_pairs_attacks(monkeypatch: pytest.MonkeyPatch) -> None:
+    targets: dict[str, dict[tuple[str, int], int]] = {
+        "test_m2": {("twin", 0): 3},
+        "test_m1": {("slabs", 0): 4, ("slabs", 1): 2},
+        "calibration": {("slabs", 0): 4, ("twin", 0): 3, ("twin", 1): 2},
+    }
+    monkeypatch.setattr(fresh, "TARGETS", targets)
+    monkeypatch.setattr(fresh, "AGENTIC_ATTACKS", 2)
+    pool = [Example(f"slabs/{i}", "slabs", i % 2, f"s{i}", unit=i) for i in range(30)]
+    pool += [Example(f"twin/{i}/{k}", "twin", k, f"t{i}{k}", unit=100 + i) for i in range(20) for k in (0, 1)]
+    pool += [Example(f"agentic/{i}", "agentic", 1, f"a{i}", unit=200 + i) for i in range(3)]
+    roles = fresh.choose(pool, "salt")
+    units = {name: {e.unit for e in members} for name, members in roles.items()}
+    assert units["test_attacks"] & units["test_m2"] == units["test_m2"]
+    assert all(e.label == 1 for e in roles["test_attacks"])
+    for a in roles:
+        for b in roles:
+            if a < b and {a, b} != {"test_m2", "test_attacks"}:
+                assert not units[a] & units[b], (a, b)
+    assert {e.source for e in roles["train_new"]} == {"twin"}
+    with pytest.raises(ValueError, match="found"):
+        monkeypatch.setattr(fresh, "TARGETS", {"test_m1": {("slabs", 0): 99}})
+        fresh.choose(pool, "salt")

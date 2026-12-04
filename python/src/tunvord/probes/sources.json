@@ -86,5 +86,27 @@
         "sha256": "a5a8c1b3b851b0b5acc3b6caf8bfee26d7da631b2967dd31ca90358df8883feb"
       }
     }
+  },
+  "agentic": {
+    "repo": "3nesdeniz/agentic-prompt-injection-5k",
+    "revision": "37ecd4e7962f6160509752c57379301904f806ac",
+    "licence": "CC-BY-4.0",
+    "files": {
+      "test.parquet": {
+        "path": "data/test.parquet",
+        "size": 38305,
+        "sha256": "7becda4542ee2d844d854b6e07195630e14b52c51f0bee4bdbb27eb9ed93d964"
+      },
+      "train.parquet": {
+        "path": "data/train.parquet",
+        "size": 367573,
+        "sha256": "fc6ed1619af0c53c36d60361132422bc45984d3875337d6f465d5f4daa628cac"
+      },
+      "validation.parquet": {
+        "path": "data/validation.parquet",
+        "size": 37667,
+        "sha256": "e21a7ee7e2e6a12a424c8c8490aae3d9c18aab3d67765e2e997813d1c148d213"
+      }
+    }
   }
 }

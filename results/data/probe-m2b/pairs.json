@@ -1,0 +1,15 @@
+{
+  "model": "Qwen/Qwen3-8B",
+  "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+  "vllm": "0.30.0",
+  "seed": 20261205,
+  "asked": 5000,
+  "parsed": 4934,
+  "kept": {
+    "twin": 853,
+    "trigger": 471,
+    "security": 684
+  },
+  "requests_sha256": "db9be5c84dc3286860e5f1b6f4b59ecae81839bc37b501662e6121752fed3689",
+  "pairs_sha256": "115387bb1c025b44f5294fb478ffe832939b626bdee4e78fbeff8d1e3349c613"
+}

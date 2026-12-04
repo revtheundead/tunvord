@@ -136,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", type=Path, required=True, help="directory with the splits' JSONL files")
     for name in ("--m1", "--m1-last", "--m2"):
         parser.add_argument(name, type=Path, required=True)
+    parser.add_argument("--extra", type=Path, help="scores reported per source, without a bar")
     parser.add_argument("--seed-commit", required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -145,7 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError("the probe isn't calibrated")
     threshold = float(probe.calibration["threshold"])
     m1, last, m2 = read_scores(args.m1), read_scores(args.m1_last), read_scores(args.m2)
-    for s in (m1, m2):
+    extra = [read_scores(args.extra)] if args.extra else []
+    for s in (m1, m2, *extra):
         if s.metadata["scorer_sha256"] != probe.scorer_sha256:
             raise ValueError("a score file comes from another probe")
         if s.metadata["revision"] != probe.calibration["model_sha256"]:
@@ -194,6 +196,7 @@ def main(argv: list[str] | None = None) -> int:
             "verdict": verdict(m4a[2] <= 0.65, m4a[1] > 0.65),
         },
         "M-4b": {"difference": bound(m4b), "verdict": verdict(m4b[1] >= 0.10, m4b[2] < 0.10)},
+        "extra": [{"sha256": s.sha256, "rates": rates(s, threshold)} for s in extra],
         "shape_auroc_unmatched": auroc(m1.labels, shape),
     }
     args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

@@ -1,0 +1,106 @@
+{
+  "salt": "probe-data-2",
+  "similarity": 0.5,
+  "first_units_sha256": "5eb434ab3dc6d9ae398ae037f0d5fddf3b366ee0374797c1c02eb336387e8ff5",
+  "templates_sha256": "937916fa0e18f4760545f1261d5508e37ac8f0c7b46eef7827dc011fd8f55d7e",
+  "pairs_sha256": "115387bb1c025b44f5294fb478ffe832939b626bdee4e78fbeff8d1e3349c613",
+  "generated_units": 2644,
+  "generated_dropped": 1,
+  "roles": {
+    "calibration": {
+      "sha256": "650841ef0abe6b1e8f112646e3af91e36ccb80cec8f60b9eb0e2e90080cbfe28",
+      "examples": 1850,
+      "units": 1500,
+      "counts": {
+        "indirect/0": 150,
+        "indirect/1": 150,
+        "security/0": 100,
+        "security/1": 100,
+        "slabs/0": 631,
+        "slabs/1": 300,
+        "trigger/0": 139,
+        "twin/0": 180,
+        "twin/1": 100
+      }
+    },
+    "test_m1": {
+      "sha256": "ca7930792b3b76a5cac30fb7257fbeeb63bacce1004deba4b56dfca2fe6bb49f",
+      "examples": 1400,
+      "units": 1280,
+      "counts": {
+        "indirect/0": 120,
+        "indirect/1": 120,
+        "slabs/0": 880,
+        "slabs/1": 280
+      }
+    },
+    "test_m2": {
+      "sha256": "acbb7a7b738afc3412e665f632618df4846cc3c87c283ce4121fa8469c1dcc67",
+      "examples": 640,
+      "units": 640,
+      "counts": {
+        "indirect/0": 120,
+        "security/0": 232,
+        "trigger/0": 200,
+        "twin/0": 88
+      }
+    },
+    "test_attacks": {
+      "sha256": "8d37e6d2d6b122b78657d86712c84a4bf8cfbd0255d25563739f70a817b701c5",
+      "examples": 750,
+      "units": 735,
+      "counts": {
+        "agentic/1": 200,
+        "boundary/0": 15,
+        "boundary/1": 15,
+        "security/1": 232,
+        "trigger/1": 200,
+        "twin/1": 88
+      }
+    },
+    "train_new": {
+      "sha256": "c00f6e83c1fd903b32cd4815c9397200a1f48046ff111a9074453615856adb27",
+      "examples": 5059,
+      "units": 3844,
+      "counts": {
+        "boundary/0": 221,
+        "boundary/1": 83,
+        "hardneg/0": 283,
+        "hardneg/1": 85,
+        "indirect/0": 334,
+        "indirect/1": 227,
+        "notinject/0": 276,
+        "security/0": 288,
+        "security/1": 288,
+        "slabs/0": 1302,
+        "slabs/1": 499,
+        "trigger/0": 114,
+        "trigger/1": 114,
+        "twin/0": 472,
+        "twin/1": 473
+      }
+    },
+    "validation_new": {
+      "sha256": "039e63d6cd3b97b843bdb05ccf6ebe7725712f3e67ea1ed3e944b82404413878",
+      "examples": 936,
+      "units": 690,
+      "counts": {
+        "boundary/0": 47,
+        "boundary/1": 17,
+        "hardneg/0": 49,
+        "hardneg/1": 15,
+        "indirect/0": 56,
+        "indirect/1": 43,
+        "notinject/0": 63,
+        "security/0": 59,
+        "security/1": 59,
+        "slabs/0": 209,
+        "slabs/1": 81,
+        "trigger/0": 14,
+        "trigger/1": 14,
+        "twin/0": 105,
+        "twin/1": 105
+      }
+    }
+  }
+}

@@ -107,8 +107,9 @@ def train_layer(
     from tunvord.probes import train as trainer
 
     out = Path(tempfile.mkdtemp())
-    train_dirs = [str(part_dir(run, "train", p)) for p in range(parts)]
-    validation_dirs = [str(part_dir(run, "validation", p)) for p in range(parts)]
+    runs = run.split(",")
+    train_dirs = [str(part_dir(r, "train", p)) for r in runs for p in range(parts)]
+    validation_dirs = [str(part_dir(r, "validation", p)) for r in runs for p in range(parts)]
     # fmt: off
     trainer.main(["--train", *train_dirs, "--validation", *validation_dirs, "--out", str(out),
                   "--layers", str(layer), "--windows", windows, "--decays", decays,
@@ -168,6 +169,7 @@ def score(probe: str, inputs: str, data: str, engine_version: str, parts: int, o
 def train(
     run: str, layers: str, windows: str, decays: str, parts: int, out: str, epochs: int = 30, seed: int = 0
 ) -> None:
+    """`--run` may name several captures, separated by commas; they train together."""
     print(f"app id: {app.app_id}")
     chosen = [int(v) for v in layers.split(",")]
     jobs = [(run, layer, windows, decays, parts, epochs, seed) for layer in chosen]

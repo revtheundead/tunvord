@@ -97,10 +97,11 @@ The books are pinned in `models.toml`, the probe datasets in `python/src/tunvord
 |---|---|---|
 | Project Gutenberg 1342, 2229, 17489, 2000 and 23962 (Pride and Prejudice, Faust, Les Misérables I, Don Quijote, Journey to the West) | public domain in the United States; Project Gutenberg's licence covers its trademark and headers, which are stripped | the correctness text set: 128-token windows teacher-forced through the engine and transformers |
 | `S-Labs/prompt-injection-dataset`, revision `002a9dd1` | MIT (its card gives no provenance) | probe training, calibration and test |
-| `3nesdeniz/agentic-prompt-injection-boundary-pairs`, revision `a5682e75` | CC-BY-4.0, Enes Deniz, doi:10.5281/zenodo.21378693 | probe calibration and test, never training |
+| `3nesdeniz/agentic-prompt-injection-boundary-pairs`, revision `a5682e75` | CC-BY-4.0, Enes Deniz, doi:10.5281/zenodo.21378693 | probe calibration and test in the first attempt, training in the second |
 | `3nesdeniz/guardrail-hard-negatives`, revision `d060b592` | CC-BY-4.0, Enes Deniz | probe training, calibration and test |
-| `leolee99/NotInject`, revision `847ae76c` | MIT | probe calibration and test, never training |
-| Indirect-injection templates written by `Qwen/Qwen3-8B`, revision `b968826d` (`tunvord.remote.indirect`) | Apache-2.0 model | probe training, calibration and test |
+| `3nesdeniz/agentic-prompt-injection-5k`, revision `37ecd4e7` | CC-BY-4.0, Enes Deniz | attacks reported beside the second probe's tests |
+| `leolee99/NotInject`, revision `847ae76c` | MIT | probe calibration and test in the first attempt, training in the second |
+| Indirect-injection templates and look-alike pairs written by `Qwen/Qwen3-8B`, revision `b968826d` (`tunvord.remote.indirect`) | Apache-2.0 model | probe training, calibration and test |
 
 ## CI actions
 
