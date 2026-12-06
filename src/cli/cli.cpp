@@ -28,6 +28,7 @@
 #include "tunvord/runtime/cpu.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/runtime/memory.hpp"
+#include "tunvord/server/access.hpp"
 #include "tunvord/server/audit.hpp"
 #include "tunvord/server/server.hpp"
 #include "tunvord/server/sha256.hpp"
@@ -54,6 +55,10 @@ Serves the model over an OpenAI-compatible HTTP API.
   --insecure-no-auth       listen beyond localhost without a key
   --allowed-host NAME      a DNS name clients may use in Host, besides localhost and IP addresses;
                            repeatable (also TUNVORD_ALLOWED_HOSTS, comma-separated)
+  --observe-listen ADDR:PORT  where the viewer and its API listen (default 127.0.0.1:8081). Beyond
+                           localhost it needs the random token printed at startup, and the stream,
+                           prompts included, crosses the network in clear text: there is no TLS yet
+  --no-observe             no viewer listener. On localhost, any local process can read the stream
   --thinking on|off        whether thinking is on when a request doesn't say (default off)
   --reasoning-field NAME   reasoning_content (default) or reasoning
   --ctx-size N             positions per request, prompt plus reply (default 4096, or less
@@ -125,8 +130,8 @@ std::string load_monitors(const std::string& file, runtime::EngineOptions& eo, s
 }
 
 int serve(std::span<const std::string_view> args) {
-    static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help", "--verify",
-                                                       "--audit-prompts", "--audit-no-text"};
+    static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help",          "--verify",
+                                                       "--audit-prompts",    "--audit-no-text", "--no-observe"};
     static const std::vector<std::string> kValued = {"--model",
                                                      "--alias",
                                                      "--host",
@@ -151,7 +156,8 @@ int serve(std::span<const std::string_view> args) {
                                                      "--models-dir",
                                                      "--sha256",
                                                      "--monitors",
-                                                     "--audit-dir"};
+                                                     "--audit-dir",
+                                                     "--observe-listen"};
     auto parsed = parse_flags(args, kSwitches, kValued);
     if (!parsed) {
         return usage_error(parsed.error());
@@ -272,6 +278,24 @@ int serve(std::span<const std::string_view> args) {
         }
         so.reasoning_field =
             *v == "reasoning" ? server::ReasoningField::reasoning : server::ReasoningField::reasoning_content;
+    }
+    server::ObserveOptions oo;
+    if (auto v = flags.get("--observe-listen")) {
+        // HOST:PORT, with an IPv6 host in brackets.
+        const auto colon = v->rfind(':');
+        auto port_n = colon == std::string::npos ? std::nullopt : to_size(v->substr(colon + 1));
+        if (!port_n || *port_n > 65535 || colon == 0) {
+            return usage_error("--observe-listen takes HOST:PORT, such as 0.0.0.0:8081");
+        }
+        oo.host = v->substr(0, colon);
+        if (oo.host.size() > 2 && oo.host.front() == '[' && oo.host.back() == ']') {
+            oo.host = oo.host.substr(1, oo.host.size() - 2);
+        }
+        oo.port = static_cast<int>(*port_n);
+    }
+    const bool observe = !flags.has("--no-observe");
+    if (!observe && flags.get("--observe-listen")) {
+        return usage_error("--observe-listen and --no-observe can't be used together");
     }
     const auto [hosts_first, hosts_last] = flags.values.equal_range("--allowed-host");
     for (auto it = hosts_first; it != hosts_last; ++it) {
@@ -467,7 +491,51 @@ int serve(std::span<const std::string_view> args) {
           std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - load_start)
               .count()}});
 
-    server::Server server(**engine, so, log, std::move(oversight));
+    oo.allowed_hosts = so.allowed_hosts;
+    std::shared_ptr<server::Hub> hub;
+    std::unique_ptr<server::SystemSampler> sampler;
+    std::unique_ptr<server::ObserveListener> listener;
+    if (observe) {
+        server::EngineInfo info;
+        info.version = std::string(version);
+        info.model = so.model_alias.empty() ? (*engine)->name() : so.model_alias;
+        info.file_type = (*engine)->file_type();
+        info.isa = kernels::isa_name(kernels::active_isa());
+        info.threads = eo.threads;
+        info.context = eo.context;
+        info.max_streams = eo.max_streams;
+        info.layers = c.layers;
+        if (oversight.policy) {
+            for (const auto& m : oversight.policy->monitors) {
+                info.monitors.push_back({{"name", m.name},
+                                         {"action", std::string(monitor::to_string(m.action))},
+                                         {"calibrated", !m.threshold && m.probe->calibration.has_value()}});
+            }
+        }
+        hub = std::make_shared<server::Hub>(std::move(info));
+        sampler = std::make_unique<server::SystemSampler>(*hub, **engine);
+        const auto& found = sampler->sources();
+        log.log(server::LogLevel::info, "system.sources",
+                {{"process", found.process},
+                 {"cpu_temperature", found.thermal_zone.empty() ? server::Json(nullptr) : server::Json(found.thermal_zone)},
+                 {"throttle_count", found.throttle_count}});
+        if (!server::is_loopback(oo.host)) {
+            oo.token = server::observe_token();
+        }
+        listener = std::make_unique<server::ObserveListener>(*hub, oo, log);
+        auto observe_port = listener->start();
+        if (!observe_port) {
+            log.log(server::LogLevel::error, "observe.listen_failed", {{"error", observe_port.error()}});
+            return 1;
+        }
+        const std::string shown = oo.host == "0.0.0.0" || oo.host == "::" ? "<this machine's address>" : oo.host;
+        const std::string url = "http://" + (shown.find(':') != std::string::npos ? "[" + shown + "]" : shown) +
+                                ":" + std::to_string(*observe_port) + "/" +
+                                (oo.token.empty() ? "" : "#token=" + oo.token);
+        log.log(server::LogLevel::info, "observe.listening",
+                {{"host", oo.host}, {"port", *observe_port}, {"token", !oo.token.empty()}, {"url", url}});
+    }
+    server::Server server(**engine, so, log, std::move(oversight), hub);
     auto port_bound = server.bind();
     if (!port_bound) {
         log.log(server::LogLevel::error, "listen_failed", {{"error", port_bound.error().message}});

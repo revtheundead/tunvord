@@ -164,6 +164,9 @@ struct Stats {
     std::size_t queued = 0;
     std::size_t kv_blocks_used = 0;
     std::size_t kv_blocks_total = 0;
+    // Since the engine started: prompt tokens run, and tokens sampled. Rates come from differences.
+    std::uint64_t prompt_tokens_total = 0;
+    std::uint64_t generated_tokens_total = 0;
 };
 
 class Engine {
@@ -183,6 +186,8 @@ class Engine {
     [[nodiscard]] const chat::Template* chat_template() const noexcept { return template_.get(); }
     // The file name without its extension; the API's model id unless the server sets an alias.
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
+    // The file's quantisation as llama.cpp names it ("Q4_K_M"), from general.file_type; empty if unknown.
+    [[nodiscard]] const std::string& file_type() const noexcept { return file_type_; }
     [[nodiscard]] const EngineOptions& options() const noexcept { return options_; }
     [[nodiscard]] std::size_t kv_block_bytes() const noexcept { return cache_->block_bytes(); }
 
@@ -212,6 +217,7 @@ class Engine {
     std::unique_ptr<tokenizer::Tokenizer> tokenizer_;
     std::unique_ptr<chat::Template> template_;
     std::string name_;
+    std::string file_type_;
     EngineOptions options_;
     std::vector<std::int32_t> end_of_turn_;  // the file's eos and eot ids
     std::vector<std::int32_t> unused_;       // padding entries, never sampled
@@ -238,6 +244,9 @@ class Engine {
     bool closing_ = false;
     std::size_t active_ = 0;
     std::size_t blocks_used_ = 0;
+    // Written by the worker, read by stats() from any thread.
+    std::atomic<std::uint64_t> prompt_tokens_total_{0};
+    std::atomic<std::uint64_t> generated_tokens_total_{0};
 
     std::thread worker_;
 };

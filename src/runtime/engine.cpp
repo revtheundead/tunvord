@@ -113,6 +113,17 @@ std::expected<std::unique_ptr<Engine>, Error> Engine::open(const std::string& pa
         return fail(file.error().message);
     }
     e->file_ = std::make_unique<gguf::File>(std::move(*file));
+    if (auto t = e->file_->get_uint("general.file_type")) {
+        // llama.cpp's llama_ftype values for the types this engine reads.
+        static constexpr std::pair<std::uint64_t, const char*> kTypes[] = {
+            {0, "F32"},     {1, "F16"},     {2, "Q4_0"},    {7, "Q8_0"},    {14, "Q4_K_S"},
+            {15, "Q4_K_M"}, {16, "Q5_K_S"}, {17, "Q5_K_M"}, {18, "Q6_K"},   {32, "BF16"}};
+        for (const auto& [value, label] : kTypes) {
+            if (value == *t) {
+                e->file_type_ = label;
+            }
+        }
+    }
     auto model = model::Model::load(*e->file_, opts.context);
     if (!model) {
         return fail(model.error().message);
@@ -264,7 +275,12 @@ void Engine::close() {
 
 Stats Engine::stats() const {
     const std::scoped_lock lock(mutex_);
-    return {active_, queue_.size(), blocks_used_, cache_->total_blocks()};
+    return {active_,
+            queue_.size(),
+            blocks_used_,
+            cache_->total_blocks(),
+            prompt_tokens_total_.load(std::memory_order_relaxed),
+            generated_tokens_total_.load(std::memory_order_relaxed)};
 }
 
 void Engine::run() {
@@ -377,6 +393,7 @@ void Engine::step(Running& r) {
             return;
         }
         r.prefilled += n;
+        prompt_tokens_total_.fetch_add(n, std::memory_order_relaxed);
         if (r.prefilled == prompt.size()) {
             for (const auto& scorer : r.scorers) {
                 if (auto reading = monitor::read(*scorer, options_.model_sha256, r.request.enable_thinking)) {
@@ -408,6 +425,7 @@ void Engine::step(Running& r) {
                                                    r.output.size(), r.request.top_logprobs);
     r.insert_close = false;
     r.output.push_back(sampled.token);
+    generated_tokens_total_.fetch_add(1, std::memory_order_relaxed);
 
     if (ends_turn(sampled.token)) {
         finish(r, FinishReason::stop);

@@ -21,3 +21,17 @@ target_link_libraries(tunvord_httplib INTERFACE mbedtls mbedx509 tfpsacrypto Thr
 
 tunvord_add_library(server DEPENDS runtime)
 target_link_libraries(tunvord_server PRIVATE tunvord_httplib)
+
+# The viewer's built files, embedded in the binary. CI and releases build them with the pinned
+# Node; without them the listener serves a page saying how to build them.
+set(TUNVORD_VIEWER_DIST "${PROJECT_SOURCE_DIR}/viewer/dist" CACHE PATH "the viewer's built files (viewer/dist)")
+file(GLOB_RECURSE viewer_files CONFIGURE_DEPENDS "${TUNVORD_VIEWER_DIST}/*")
+set(viewer_cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/viewer_assets.cpp")
+add_custom_command(
+  OUTPUT "${viewer_cpp}"
+  COMMAND "${CMAKE_COMMAND}" "-DDIST=${TUNVORD_VIEWER_DIST}" "-DOUT=${viewer_cpp}"
+          -P "${PROJECT_SOURCE_DIR}/cmake/embed_viewer.cmake"
+  DEPENDS "${PROJECT_SOURCE_DIR}/cmake/embed_viewer.cmake" ${viewer_files}
+  COMMENT "Embedding the viewer"
+  VERBATIM)
+target_sources(tunvord_server PRIVATE "${viewer_cpp}")

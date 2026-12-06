@@ -12,6 +12,7 @@
 #include "tunvord/server/api.hpp"
 #include "tunvord/server/audit.hpp"
 #include "tunvord/server/log.hpp"
+#include "tunvord/server/viewer.hpp"
 
 // The OpenAI-compatible HTTP server.
 //
@@ -63,7 +64,9 @@ struct ServerError {
 
 class Server {
   public:
-    Server(runtime::Engine& engine, ServerOptions options, Logger& logger, Oversight oversight = {});
+    // With a hub, every request and API client is reported to the viewer API.
+    Server(runtime::Engine& engine, ServerOptions options, Logger& logger, Oversight oversight = {},
+           std::shared_ptr<Hub> hub = nullptr);
     Server(const Server&) = delete;
     Server& operator=(const Server&) = delete;
     Server(Server&&) = delete;
