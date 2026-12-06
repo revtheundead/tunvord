@@ -563,6 +563,15 @@ int serve(std::span<const std::string_view> args) {
                   found.thermal_zone.empty() ? server::Json(nullptr) : server::Json(found.thermal_zone)},
                  {"throttle_count", found.throttle_count}});
         listener = std::make_unique<server::ObserveListener>(*hub, oo, log);
+    }
+    server::Server server(**engine, so, log, std::move(oversight), hub);
+    auto port_bound = server.bind();
+    if (!port_bound) {
+        log.log(server::LogLevel::error, "listen_failed", {{"error", port_bound.error().message}});
+        return 1;
+    }
+    if (listener) {
+        server.share_with(*listener);
         auto observe_port = listener->start();
         if (!observe_port) {
             log.log(server::LogLevel::error, "observe.listen_failed", {{"error", observe_port.error()}});
@@ -585,12 +594,6 @@ int serve(std::span<const std::string_view> args) {
             (void)std::fprintf(stderr, "\nOpen the viewer on a phone on this network:\n%s%s\n", code.c_str(),
                                url.c_str());
         }
-    }
-    server::Server server(**engine, so, log, std::move(oversight), hub);
-    auto port_bound = server.bind();
-    if (!port_bound) {
-        log.log(server::LogLevel::error, "listen_failed", {{"error", port_bound.error().message}});
-        return 1;
     }
     log.log(server::LogLevel::info, "listening",
             {{"host", so.host},
@@ -616,6 +619,10 @@ int serve(std::span<const std::string_view> args) {
     // still waiting, so it can return; the signal is blocked everywhere, so only sigwait sees it.
     (void)kill(getpid(), SIGTERM);
     waiter.join();
+    // The listener serves the server's handlers, so it stops while the server still exists.
+    if (listener) {
+        listener->stop();
+    }
     return ok ? 0 : 1;
 }
 

@@ -153,6 +153,9 @@ void Hub::request_started(const RequestStart& start) {
               {"completion_tokens", 0},
               {"monitors", Json::array()},
               {"badge", "none"}};
+    if (!start.edited.is_null()) {
+        e.json["edited"] = start.edited;
+    }
     requests_.emplace_front(start.id, std::move(e));
     while (requests_.size() > limits_.requests) {
         requests_.pop_back();
@@ -630,6 +633,8 @@ ObserveListener::ObserveListener(Hub& hub, ObserveOptions options, Logger& logge
     : impl_(std::make_unique<Impl>(hub, std::move(options), logger)) {}
 
 ObserveListener::~ObserveListener() { stop(); }
+
+void ObserveListener::mount(const std::function<void(httplib::Server&)>& routes) { routes(impl_->http); }
 
 std::expected<int, std::string> ObserveListener::start() {
     auto& d = *impl_;

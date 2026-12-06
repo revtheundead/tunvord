@@ -132,6 +132,14 @@ std::expected<std::unique_ptr<Engine>, Error> Engine::open(const std::string& pa
             }
         }
     }
+    // The base model a behaviour must match: "Qwen3-1.7B" from general.basename and size_label;
+    // a file without them is named by its architecture and shape.
+    if (auto base = e->file_->get_string("general.basename"); base && !base->empty()) {
+        e->base_model_ = std::string(*base);
+        if (auto size = e->file_->get_string("general.size_label"); size && !size->empty()) {
+            e->base_model_ += "-" + std::string(*size);
+        }
+    }
     auto model = model::Model::load(*e->file_, opts.context);
     if (!model) {
         return fail(model.error().message);
@@ -184,6 +192,11 @@ std::expected<std::unique_ptr<Engine>, Error> Engine::open(const std::string& pa
             return fail("the model's chat template doesn't parse: " + parsed.error().message);
         }
         e->template_ = std::make_unique<chat::Template>(std::move(*parsed));
+    }
+    if (e->base_model_.empty()) {
+        const auto& c = e->model_->config();
+        e->base_model_ = c.architecture + "-" + std::to_string(c.layers) + "x" + std::to_string(c.hidden) +
+                         "-" + std::to_string(c.vocab);
     }
     // The file name, not general.name: converters often fill that with a directory or hash.
     e->name_ = std::filesystem::path(path).stem().string();
@@ -395,7 +408,7 @@ void Engine::step(Running& r) {
     if (r.prefilled < prompt.size()) {
         const std::size_t n = std::min(options_.prefill_chunk, prompt.size() - r.prefilled);
         auto ok = model_->forward(*cache_, r.sequence, std::span(prompt).subspan(r.prefilled, n), r.logits,
-                                  *scratch_, r.observer.hook());
+                                  *scratch_, r.observer.hook(), r.request.pipeline.get());
         if (!ok) {
             finish(r, FinishReason::error, ok.error().message);
             return;
@@ -442,6 +455,12 @@ void Engine::step(Running& r) {
     ++r.usage.completion_tokens;
     Delta delta;
     handle(r, sampled, delta);
+    // The token goes into the model next: tell the ops which part of the reply it belongs to.
+    if (r.request.pipeline) {
+        r.request.pipeline->enter(
+            delta.tokens.back().reasoning ? intervene::Segment::thinking : intervene::Segment::answer,
+            r.sequence.length);
+    }
     const bool stopped = r.content.stopped();
     if (!delta.content.empty() || !delta.reasoning.empty() || !delta.tokens.empty()) {
         r.job->push(std::move(delta));
@@ -455,7 +474,8 @@ void Engine::step(Running& r) {
         return;
     }
     const std::array<std::int32_t, 1> next{sampled.token};
-    auto ok = model_->forward(*cache_, r.sequence, next, r.logits, *scratch_, r.observer.hook());
+    auto ok = model_->forward(*cache_, r.sequence, next, r.logits, *scratch_, r.observer.hook(),
+                              r.request.pipeline.get());
     if (!ok) {
         finish(r, FinishReason::error, ok.error().message);
     }

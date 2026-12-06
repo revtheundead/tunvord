@@ -77,6 +77,9 @@ class Server {
     [[nodiscard]] std::expected<int, ServerError> bind();
     // Serves until shutdown() has finished. Returns false if the listener failed.
     bool serve();
+    // Before the listener starts: it serves chat completions and the ops endpoints too, so the
+    // viewer's Playground sends what any API client sends, behind the viewer's own token.
+    void share_with(ObserveListener& listener);
     // The graceful drain: /health turns 503 and new requests get 503; running requests have up
     // to drain_timeout to finish; then the rest end with a "shutting down" error (an SSE error
     // event for streams, 503 otherwise) and the listener stops. Safe to call from any thread.

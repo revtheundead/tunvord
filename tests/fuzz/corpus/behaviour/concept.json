@@ -1,0 +1,3 @@
+{"schema_version": "1.0", "name": "calm sea", "base_model": "Tiny-1",
+ "ops": [{"op": "concept", "site": "blocks.2.hook_resid_post", "params": {"strength": 0.27, "norm": 3.5},
+          "tensors": {"direction": "sha256:direction"}}]}

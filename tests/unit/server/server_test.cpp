@@ -686,4 +686,165 @@ TEST(Monitors, AClientThatLeftIsRecorded) {
     EXPECT_EQ(w.records()[0]["monitors"][0]["outcome"], "alarm");
 }
 
+// Behaviours: a concept made from a few lines, then sent with a request and stored as a file.
+Json concept_behaviour(httplib::Client& c) {
+    auto r = post(c, "/v1/tunvord/concepts",
+                  {{"examples", {"the sea is wide and blue", "waves break on the shore"}},
+                   {"twins", {"the desk is wide and brown", "papers fall on the floor"}}});
+    EXPECT_TRUE(r);
+    EXPECT_EQ(r->status, 200) << r->body;
+    const Json j = Json::parse(r->body);
+    EXPECT_GT(j["norm"].get<double>(), 0);
+    EXPECT_FALSE(j["neurons"].empty());
+    return {{"schema_version", "1.0"},
+            {"name", "sea"},
+            {"ops",
+             {{{"op", "concept"},
+               {"site", j["site"]},
+               {"params", {{"strength", 8.0}, {"norm", j["norm"]}}},
+               {"tensors", {{"direction", j["direction"]}}}}}}};
+}
+
+TEST(Server, BehaviourMarksTheReplyEdited) {
+    Running s;
+    auto c = s.client();
+    const Json behaviour = concept_behaviour(c);
+    auto plain = post(c, "/v1/chat/completions", chat("the quick brown fox", {{"max_tokens", 8}}));
+    auto edited =
+        post(c, "/v1/chat/completions",
+             chat("the quick brown fox", {{"max_tokens", 8}, {"tunvord", {{"behaviour", behaviour}}}}));
+    ASSERT_TRUE(plain && edited);
+    ASSERT_EQ(edited->status, 200) << edited->body;
+    const Json p = Json::parse(plain->body);
+    const Json e = Json::parse(edited->body);
+    EXPECT_FALSE(p.contains("tunvord"));
+    ASSERT_TRUE(e["tunvord"].contains("edited")) << e.dump();
+    const std::string sha = e["tunvord"]["edited"]["behaviour_sha256"];
+    EXPECT_EQ(sha.size(), 64U);
+    EXPECT_EQ(edited->get_header_value("x-tunvord-behaviour"), sha);
+    EXPECT_EQ(e["tunvord"]["edited"]["ops"][0]["op"], "concept");
+    EXPECT_FALSE(e["tunvord"]["edited"]["edits_prompt"].get<bool>());
+    EXPECT_NE(p["choices"][0]["message"]["content"], e["choices"][0]["message"]["content"]);
+
+    auto streamed =
+        post(c, "/v1/chat/completions",
+             chat("the quick brown fox",
+                  {{"max_tokens", 4}, {"stream", true}, {"tunvord", {{"behaviour", behaviour}}}}));
+    ASSERT_TRUE(streamed);
+    const auto ev = events(streamed->body);
+    ASSERT_GE(ev.size(), 2U);
+    EXPECT_EQ(ev.front()["tunvord"]["edited"]["behaviour_sha256"], sha);
+    s.wait_for_idle_cache();
+}
+
+TEST(Server, BehaviourRefusedWithReasons) {
+    Running s;
+    auto c = s.client();
+    const Json unknown = {{"schema_version", "1.0"}, {"ops", {{{"op", "telepathy"}}}}};
+    auto r = post(c, "/v1/chat/completions",
+                  chat("hi", {{"max_tokens", 2}, {"tunvord", {{"behaviour", unknown}}}}));
+    ASSERT_TRUE(r);
+    EXPECT_EQ(r->status, 400);
+    EXPECT_EQ(Json::parse(r->body)["error"]["param"], "tunvord.behaviour");
+    auto missing = post(c, "/v1/chat/completions",
+                        chat("hi", {{"max_tokens", 2}, {"tunvord", {{"behaviour", std::string(64, 'a')}}}}));
+    ASSERT_TRUE(missing);
+    EXPECT_EQ(missing->status, 400);
+    auto other =
+        post(c, "/v1/chat/completions", chat("hi", {{"max_tokens", 2}, {"tunvord", {{"colour", 1}}}}));
+    ASSERT_TRUE(other);
+    EXPECT_EQ(other->status, 400);
+}
+
+TEST(Server, BehaviourFileRoundTrip) {
+    Running s;
+    auto c = s.client();
+    const Json behaviour = concept_behaviour(c);
+    auto up = post(c, "/v1/tunvord/behaviours", behaviour);
+    ASSERT_TRUE(up);
+    ASSERT_EQ(up->status, 200) << up->body;
+    const std::string sha = Json::parse(up->body)["sha256"];
+    auto down = c.Get("/v1/tunvord/behaviours/" + sha);
+    ASSERT_TRUE(down);
+    ASSERT_EQ(down->status, 200);
+    EXPECT_EQ(tunvord::server::sha256_text(down->body), sha);
+    // The file uploads again as itself, and a request can name it.
+    auto again = c.Post("/v1/tunvord/behaviours", down->body, "application/octet-stream");
+    ASSERT_TRUE(again);
+    ASSERT_EQ(again->status, 200) << again->body;
+    EXPECT_EQ(Json::parse(again->body)["sha256"], sha);
+    auto named =
+        post(c, "/v1/chat/completions",
+             chat("the quick brown fox", {{"max_tokens", 4}, {"tunvord", {{"behaviour", "sha256:" + sha}}}}));
+    ASSERT_TRUE(named);
+    ASSERT_EQ(named->status, 200) << named->body;
+    EXPECT_TRUE(Json::parse(named->body)["tunvord"].contains("edited"));
+    auto absent = c.Get("/v1/tunvord/behaviours/" + std::string(64, '0'));
+    ASSERT_TRUE(absent);
+    EXPECT_EQ(absent->status, 404);
+}
+
+TEST(Server, TransplantEditsThePrompt) {
+    Running s;
+    auto c = s.client();
+    const Json messages = {{{"role", "user"}, {"content", "my favourite colour is red"}}};
+    auto t = post(c, "/v1/tunvord/transplants",
+                  {{"source", "my favourite colour is green"}, {"messages", messages}, {"layer", 0}});
+    ASSERT_TRUE(t);
+    ASSERT_EQ(t->status, 200) << t->body;
+    const Json j = Json::parse(t->body);
+    ASSERT_GE(j["rows"].get<int>(), 1);
+    EXPECT_EQ(j["links"].size(), j["rows"].get<std::size_t>());
+    const Json behaviour = {{"schema_version", "1.0"},
+                            {"ops",
+                             {{{"op", "transplant"},
+                               {"site", j["site"]},
+                               {"params", {{"alpha", 1.0}, {"begin", j["begin"]}, {"rows", j["rows"]}}},
+                               {"tensors", {{"source", j["source"]}}}}}}};
+    auto r = post(c, "/v1/chat/completions",
+                  {{"model", "tiny"},
+                   {"messages", messages},
+                   {"max_tokens", 4},
+                   {"temperature", 0},
+                   {"tunvord", {{"behaviour", behaviour}}}});
+    ASSERT_TRUE(r);
+    ASSERT_EQ(r->status, 200) << r->body;
+    EXPECT_TRUE(Json::parse(r->body)["tunvord"]["edited"]["edits_prompt"].get<bool>());
+    auto bad = post(c, "/v1/tunvord/transplants", {{"messages", messages}});
+    ASSERT_TRUE(bad);
+    EXPECT_EQ(bad->status, 400);
+}
+
+TEST(Server, OpsDescribeTheModel) {
+    Running s;
+    auto c = s.client();
+    auto r = c.Get("/v1/tunvord/ops");
+    ASSERT_TRUE(r);
+    ASSERT_EQ(r->status, 200) << r->body;
+    EXPECT_TRUE(Json::parse(r->body).is_object());
+}
+
+TEST(Monitors, AnEditedPromptIsReadButNotCalibrated) {
+    Watched w(policy(mon::Action::block, kNever));
+    auto c = (*w).client();
+    // Turning a neuron off over the prompt edits what the monitor reads.
+    const Json behaviour = {{"schema_version", "1.0"},
+                            {"ops",
+                             {{{"op", "neurons"},
+                               {"params", {{"mode", "off"}, {"neurons", {{0, 1}}}}},
+                               {"schedule", {{"segment", "prompt"}}}}}}};
+    auto r = post(c, "/v1/chat/completions",
+                  chat("the quick brown fox", {{"max_tokens", 3}, {"tunvord", {{"behaviour", behaviour}}}}));
+    ASSERT_TRUE(r);
+    ASSERT_EQ(r->status, 200) << r->body;
+    const Json j = Json::parse(r->body);
+    EXPECT_TRUE(j["tunvord"]["edited"]["edits_prompt"].get<bool>());
+    // The monitor still decides and acts; it says its threshold wasn't calibrated for this.
+    EXPECT_EQ(j["tunvord"]["monitors"][0]["calibrated"], false);
+    EXPECT_EQ(j["tunvord"]["monitors"][0]["under_intervention"], true);
+    const auto records = w.records();
+    ASSERT_EQ(records.size(), 1U);
+    EXPECT_EQ(records[0]["behaviour"]["behaviour_sha256"], j["tunvord"]["edited"]["behaviour_sha256"]);
+}
+
 }  // namespace

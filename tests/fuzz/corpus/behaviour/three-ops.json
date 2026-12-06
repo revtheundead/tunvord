@@ -1,0 +1,9 @@
+{"schema_version": "1.0", "name": "all three", "hooks": ["blocks.2.hook_resid_post", "mlp.hook_post", "blocks.0.hook_resid_post"],
+ "ops": [{"op": "concept", "site": "blocks.2.hook_resid_post", "params": {"strength": -2, "norm": 1},
+          "tensors": {"direction": [1, 0, 0, 0, 0, 0, 0, 1]}, "schedule": {"segment": "prompt"}},
+         {"op": "neurons", "params": {"mode": "add", "strength": 9.5, "neurons": [[1, 4, 0.25], [3, 15]]},
+          "schedule": {"segment": "answer", "fraction": 0.5, "seed": 3}},
+         {"op": "neurons", "params": {"mode": "off", "neurons": [[0, 1]]}},
+         {"op": "transplant", "site": "blocks.0.hook_resid_post", "params": {"alpha": 1.0, "begin": 2, "rows": 2},
+          "tensors": {"source": "sha256:rows"}}],
+ "ui": {"playground": {"prompt": "hi"}}}

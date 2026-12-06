@@ -1,0 +1,2 @@
+{"schema_version": "1.3", "colour": "blue", "model_sha256": "another",
+ "ops": [{"op": "neurons", "params": {"mode": "clamp", "strength": 2, "neurons": [[0, 0]]}, "extra": 1}]}

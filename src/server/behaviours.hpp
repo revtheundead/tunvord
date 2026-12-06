@@ -1,0 +1,78 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <list>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "tunvord/intervene/intervene.hpp"
+#include "tunvord/runtime/engine.hpp"
+#include "tunvord/server/api.hpp"
+
+// The server's side of ops (internal to the server library): checking a request's behaviour
+// against the model, the store of tensors and behaviour files it refers to by sha256, computing
+// concept directions and neuron rankings from examples, preparing a transplant's source rows,
+// and the per-model defaults the Playground starts from.
+namespace tunvord::server {
+
+// What a request runs with when it carries a behaviour.
+struct Resolved {
+    std::shared_ptr<intervene::Pipeline> pipeline;
+    // For the reply, the stream, the audit record and the viewer: sha256, name, op count,
+    // whether prompt positions are edited, and any load warnings.
+    Json summary;
+    bool edits_prompt = false;
+};
+
+class Behaviours {
+  public:
+    Behaviours(runtime::Engine& engine, bool default_thinking);
+
+    // A request's tunvord.behaviour: a manifest (tensors inline or by "sha256:...") or the sha256
+    // of a behaviour file the server holds.
+    [[nodiscard]] std::expected<Resolved, ApiError> resolve(const Json& behaviour) const;
+
+    // POST /v1/tunvord/concepts: {examples, twins, layer?} to a direction and a neuron ranking.
+    [[nodiscard]] std::expected<Json, ApiError> concept_from(const Json& body);
+    // POST /v1/tunvord/transplants: {source, messages, layer?, source_span?, target_span?,
+    // enable_thinking?} to the source rows and the alignment.
+    [[nodiscard]] std::expected<Json, ApiError> transplant_from(const Json& body);
+    // POST /v1/tunvord/behaviours: a behaviour file (safetensors) or a manifest (JSON). Stored;
+    // the answer is its sha256 and manifest.
+    [[nodiscard]] std::expected<Json, ApiError> upload(std::string_view body, bool json);
+    // GET /v1/tunvord/behaviours/{sha256}: the file.
+    [[nodiscard]] std::optional<std::string> download(std::string_view sha256) const;
+    // GET /v1/tunvord/ops: the model, its sites, the ops and their defaults.
+    [[nodiscard]] Json about() const;
+
+    // The target behaviours are checked against.
+    [[nodiscard]] const intervene::Target& target() const noexcept { return target_; }
+
+  private:
+    // Bounded stores, oldest out first.
+    std::string put_tensor(std::vector<float> values);
+    [[nodiscard]] std::optional<std::vector<float>> tensor(std::string_view ref) const;
+    std::string put_file(std::string bytes);
+
+    runtime::Engine& engine_;
+    bool default_thinking_;
+    intervene::Target target_;
+
+    mutable std::mutex mutex_;
+    std::map<std::string, std::vector<float>, std::less<>> tensors_;
+    std::list<std::string> tensor_order_;
+    std::size_t tensor_bytes_ = 0;
+    std::map<std::string, std::string, std::less<>> files_;
+    std::list<std::string> file_order_;
+    std::size_t file_bytes_ = 0;
+    std::map<std::string, Json, std::less<>> concepts_;  // by examples, twins and layer
+};
+
+}  // namespace tunvord::server

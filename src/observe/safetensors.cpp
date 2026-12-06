@@ -141,8 +141,7 @@ void SafeTensorsWriter::add(const std::string& name, std::span<const std::int32_
     append(name, "I32", std::as_bytes(values), std::move(shape));
 }
 
-std::expected<void, Error> SafeTensorsWriter::finish(const std::filesystem::path& path,
-                                                     const std::map<std::string, std::string>& metadata) {
+std::vector<std::byte> SafeTensorsWriter::take(const std::map<std::string, std::string>& metadata) {
     Json header = Json::object();
     if (!metadata.empty()) {
         header["__metadata__"] = metadata;
@@ -153,16 +152,26 @@ std::expected<void, Error> SafeTensorsWriter::finish(const std::filesystem::path
     std::string text = header.dump();
     text.resize((text.size() + 7) / 8 * 8, ' ');  // so the data starts on an 8-byte boundary
     const std::uint64_t length = text.size();
+    std::vector<std::byte> out(sizeof length + text.size() + data_.size());
+    std::memcpy(out.data(), &length, sizeof length);
+    std::memcpy(out.data() + sizeof length, text.data(), text.size());
+    if (!data_.empty()) {
+        std::memcpy(out.data() + sizeof length + text.size(), data_.data(), data_.size());
+    }
+    entries_.clear();
+    data_.clear();
+    return out;
+}
+
+std::expected<void, Error> SafeTensorsWriter::finish(const std::filesystem::path& path,
+                                                     const std::map<std::string, std::string>& metadata) {
+    const std::vector<std::byte> bytes = take(metadata);
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    file.write(reinterpret_cast<const char*>(&length), sizeof length);
-    file.write(text.data(), static_cast<std::streamsize>(text.size()));
-    file.write(reinterpret_cast<const char*>(data_.data()), static_cast<std::streamsize>(data_.size()));
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     file.close();
     if (!file) {
         return fail("couldn't write " + path.string());
     }
-    entries_.clear();
-    data_.clear();
     return {};
 }
 

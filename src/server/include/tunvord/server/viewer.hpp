@@ -34,9 +34,13 @@
 //
 // The ObserveListener serves the Hub over HTTP on its own port, with the viewer's files: SSE at
 // /v1/viewer/events and JSON at /v1/viewer/{state,requests,system,clients}. See viewer/API.md.
+namespace httplib {
+class Server;
+}  // namespace httplib
+
 namespace tunvord::server {
 
-inline constexpr const char* kViewerSchema = "1.1";
+inline constexpr const char* kViewerSchema = "1.2";
 
 // What a viewer needs to know about the engine, sent in `hello` and /v1/viewer/state.
 struct EngineInfo {
@@ -64,6 +68,7 @@ struct RequestStart {
     std::string user_agent;
     std::string prompt_text;  // the last user message, or the completion prompt
     std::size_t prompt_tokens = 0;
+    Json edited;  // the behaviour it runs with: sha256, name, ops; null if none
 };
 
 class Hub {
@@ -201,6 +206,9 @@ class ObserveListener {
     ObserveListener& operator=(ObserveListener&&) = delete;
     ~ObserveListener();
 
+    // Adds routes to the listener (the API server's, through Server::share_with). Only before
+    // start(). They sit behind the listener's own Host check and token.
+    void mount(const std::function<void(httplib::Server&)>& routes);
     // Binds and starts serving on its own thread. Returns the port it bound.
     [[nodiscard]] std::expected<int, std::string> start();
     void stop();

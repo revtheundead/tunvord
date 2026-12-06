@@ -61,6 +61,28 @@ struct Layer {
 using ResidualHook =
     std::function<void(std::size_t layer, std::size_t position, std::span<const float> residual)>;
 
+// The sites an Editor can change, named as hook sites:
+// resid_post is blocks.{layer}.hook_resid_post, the residual stream after the layer;
+// mlp_post is blocks.{layer}.mlp.hook_post, the MLP's neurons after activation and gate (the input
+// to the down projection).
+enum class Site : std::uint8_t { resid_post, mlp_post };
+
+// The write path's view of a forward pass. The model asks edits() at each site of each layer and,
+// if it says yes, passes the values to edit(), which may change them in place. Editing runs
+// before the ResidualHook, so readers see what the model goes on to use.
+class Editor {
+  public:
+    Editor() = default;
+    Editor(const Editor&) = delete;
+    Editor& operator=(const Editor&) = delete;
+    Editor(Editor&&) = delete;
+    Editor& operator=(Editor&&) = delete;
+    virtual ~Editor() = default;
+
+    [[nodiscard]] virtual bool edits(std::size_t layer, Site site) const noexcept = 0;
+    virtual void edit(std::size_t layer, Site site, std::size_t position, std::span<float> values) const = 0;
+};
+
 // Per-request working memory, allocated once and reused for every token, and the threads the
 // request's matrix products and attention heads are split over (none: the caller's thread only).
 struct Scratch {
@@ -90,12 +112,13 @@ class Model {
     [[nodiscard]] std::expected<void, Error> forward(KvCache& cache, Sequence& sequence,
                                                      std::span<const std::int32_t> tokens,
                                                      std::span<float> logits, Scratch& scratch,
-                                                     const ResidualHook& hook = {}) const;
+                                                     const ResidualHook& hook = {},
+                                                     const Editor* editor = nullptr) const;
 
   private:
     Model() = default;
     void forward_token(KvCache& cache, const Sequence& sequence, std::size_t position, std::int32_t token,
-                       float* logits, Scratch& scratch, const ResidualHook& hook) const;
+                       float* logits, Scratch& scratch, const ResidualHook& hook, const Editor* editor) const;
     void matvec(const kernels::Matrix& w, std::span<const float> x, std::span<float> y,
                 Scratch& scratch) const;
     template <typename T>

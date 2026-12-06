@@ -140,6 +140,24 @@ std::expected<void, ApiError> read_common(Reader& r, Common& c) {
             c.include_usage = it->get<bool>();
         }
     }
+    // tunvord's own fields: `behaviour`, the ops this request runs with (a manifest, or the
+    // sha256 of one the server holds). The server checks them against the model.
+    if (const Json* ext = r.get("tunvord")) {
+        if (!ext->is_object()) {
+            return bad("tunvord", "tunvord must be an object");
+        }
+        for (const auto& [key, value] : ext->items()) {
+            if (key != "behaviour") {
+                return bad("tunvord." + key, "tunvord." + key + " isn't a field tunvord knows");
+            }
+        }
+        if (const auto b = ext->find("behaviour"); b != ext->end() && !b->is_null()) {
+            if (!b->is_object() && !b->is_string()) {
+                return bad("tunvord.behaviour", "tunvord.behaviour is a behaviour manifest or its sha256");
+            }
+            c.behaviour = *b;
+        }
+    }
     TRY(n, r.integer("n", 1, 1'000'000));
     if (n.value_or(1) != 1) {
         return bad("n", "n must be 1: one reply per request");

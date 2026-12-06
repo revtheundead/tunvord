@@ -15,8 +15,8 @@ DOCS = re.compile(r"^(docs/|results/[^/]+\.md$|[^/]+\.md$|LICENSE$|NOTICE$)")
 BUILD = r"cmake/|CMakeLists\.txt|CMakePresets\.json|\.github/(workflows/ci\.yml|scripts/)"
 GROUPS = {
     "tsan": re.compile(
-        r"^(src/(kernels/(thread_pool|include/tunvord/kernels/thread_pool)|model|runtime|server|observe)"
-        r"|tests/unit/(kernels/thread_pool|model|runtime|server)|" + BUILD + ")"
+        r"^(src/(kernels/(thread_pool|include/tunvord/kernels/thread_pool)|model|runtime|server|observe|intervene)"
+        r"|tests/unit/(kernels/thread_pool|model|runtime|server|intervene)|" + BUILD + ")"
     ),
     "slice": re.compile(
         r"^(src/(kernels|gguf|model)/|tests/tools/pr_slice\.cpp|tests/fixtures/pr-slice-"
@@ -28,7 +28,9 @@ GROUPS = {
         r"|python/src/tunvord/(gate|probes/probefile)|uv\.lock$|\.github/workflows/monitor-gate\.yml|" + BUILD + ")"
     ),
     "fuzz": re.compile(
-        r"^(src/(gguf|tokenizer|chat|observe|monitor|server)/|tests/fuzz/|scripts/fuzz_smoke\.sh|" + BUILD + ")"
+        r"^(src/(gguf|tokenizer|chat|observe|monitor|server|intervene)/|tests/fuzz/|scripts/fuzz_smoke\.sh|"
+        + BUILD
+        + ")"
     ),
 }
 

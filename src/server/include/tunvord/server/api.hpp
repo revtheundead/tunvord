@@ -50,6 +50,7 @@ struct Common {
     bool logprobs = false;
     std::size_t top_logprobs = 0;
     std::vector<std::string> ignored;  // for x-tunvord-ignored
+    Json behaviour;                    // tunvord.behaviour: a manifest or a sha256, or null
 };
 
 struct ChatRequest {

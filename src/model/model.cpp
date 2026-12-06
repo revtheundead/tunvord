@@ -258,7 +258,7 @@ void Model::attend(const KvCache& cache, const Sequence& sequence, std::size_t l
 }
 
 void Model::forward_token(KvCache& cache, const Sequence& sequence, std::size_t position, std::int32_t token,
-                          float* logits, Scratch& s, const ResidualHook& hook) const {
+                          float* logits, Scratch& s, const ResidualHook& hook, const Editor* editor) const {
     const Config& c = config_;
     const std::size_t d = c.head_dim;
     kernels::dequantize_row(
@@ -301,9 +301,15 @@ void Model::forward_token(KvCache& cache, const Sequence& sequence, std::size_t 
         for (std::size_t i = 0; i < c.ffn; ++i) {
             s.gate[i] = kernels::silu(s.gate[i]) * s.up[i];
         }
+        if (editor != nullptr && editor->edits(l, Site::mlp_post)) {
+            editor->edit(l, Site::mlp_post, position, s.gate);
+        }
         matvec(layer.down, s.gate, s.out, s);
         for (std::size_t i = 0; i < c.hidden; ++i) {
             s.x[i] += s.out[i];
+        }
+        if (editor != nullptr && editor->edits(l, Site::resid_post)) {
+            editor->edit(l, Site::resid_post, position, s.x);
         }
         if (hook) {
             hook(l, position, s.x);
@@ -318,7 +324,8 @@ void Model::forward_token(KvCache& cache, const Sequence& sequence, std::size_t 
 
 std::expected<void, Error> Model::forward(KvCache& cache, Sequence& sequence,
                                           std::span<const std::int32_t> tokens, std::span<float> logits,
-                                          Scratch& scratch, const ResidualHook& hook) const {
+                                          Scratch& scratch, const ResidualHook& hook,
+                                          const Editor* editor) const {
     const std::size_t vocab = config_.vocab;
     const bool every_token = logits.size() == tokens.size() * vocab;
     if (!every_token && logits.size() != vocab) {
@@ -352,7 +359,7 @@ std::expected<void, Error> Model::forward(KvCache& cache, Sequence& sequence,
     for (std::size_t i = 0; i < tokens.size(); ++i) {
         const bool last = i + 1 == tokens.size();
         float* out = every_token ? logits.data() + i * vocab : (last ? logits.data() : nullptr);
-        forward_token(cache, sequence, sequence.length, tokens[i], out, scratch, hook);
+        forward_token(cache, sequence, sequence.length, tokens[i], out, scratch, hook, editor);
         ++sequence.length;
     }
     return {};

@@ -17,6 +17,7 @@
 
 #include "tunvord/chat/template.hpp"
 #include "tunvord/gguf/gguf.hpp"
+#include "tunvord/intervene/intervene.hpp"
 #include "tunvord/model/kv_cache.hpp"
 #include "tunvord/model/model.hpp"
 #include "tunvord/monitor/probe.hpp"
@@ -100,6 +101,8 @@ struct Request {
     bool prompt_only = false;
     // Reads this request's hidden states, on the engine's thread, while it runs.
     std::shared_ptr<observe::Consumer> consumer;
+    // This request's ops (its behaviour), run on the engine's thread. Nothing: an unedited reply.
+    std::shared_ptr<intervene::Pipeline> pipeline;
 };
 
 // One request's channel: the worker pushes events, the caller reads them.
@@ -188,6 +191,8 @@ class Engine {
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
     // The file's quantisation as llama.cpp names it ("Q4_K_M"), from general.file_type; empty if unknown.
     [[nodiscard]] const std::string& file_type() const noexcept { return file_type_; }
+    // The base model behaviours are made for ("Qwen3-1.7B"), from the file's metadata.
+    [[nodiscard]] const std::string& base_model() const noexcept { return base_model_; }
     [[nodiscard]] const EngineOptions& options() const noexcept { return options_; }
     [[nodiscard]] std::size_t kv_block_bytes() const noexcept { return cache_->block_bytes(); }
 
@@ -218,6 +223,7 @@ class Engine {
     std::unique_ptr<chat::Template> template_;
     std::string name_;
     std::string file_type_;
+    std::string base_model_;
     EngineOptions options_;
     std::vector<std::int32_t> end_of_turn_;  // the file's eos and eot ids
     std::vector<std::int32_t> unused_;       // padding entries, never sampled

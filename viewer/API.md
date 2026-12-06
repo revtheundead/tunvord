@@ -4,7 +4,7 @@ What the engine is doing, for the web viewer and for any other client: a script,
 
 `tunvord serve` starts it on a second listener, `127.0.0.1:8081` by default, next to the OpenAI-compatible API on 8080. The same listener serves the viewer's page at `/`.
 
-Schema version **1.1**. Every response and the stream's `hello` event carry `"schema": "1.1"`. Minor versions only add optional fields; 1.1 added `engine.access`. A client should refuse a newer major version with a clear message.
+Schema version **1.2**. Every response and the stream's `hello` event carry `"schema": "1.2"`. Minor versions only add optional fields; 1.1 added `engine.access`, 1.2 added a request's `edited`. A client should refuse a newer major version with a clear message.
 
 ## Access
 
@@ -53,6 +53,7 @@ A request:
 | `prompt_tokens`, `completion_tokens`, `reasoning_tokens` | counts |
 | `started`, `read_at`, `first_token`, `finished` | times, in milliseconds since 1970 |
 | `ms`, `ttft_ms`, `decode_tokens_per_s` | the request's time, time to first token, and decode speed after the first token |
+| `edited` | `null`, or the behaviour that ran on the request: `behaviour_sha256`, `name`, `ops` (each `op` and `segment`) and `edits_prompt` |
 
 ### `system`
 
@@ -86,6 +87,37 @@ Read from `/proc`, `/sys` and the engine once a second; the last 15 minutes are 
 | `POST /v1/viewer/session` | `{"token": "..."}` for a session cookie, beyond localhost |
 
 Errors are JSON, `{"error": {"message": "..."}}`, with status 400, 401, 404 or 421.
+
+## Ops and behaviours
+
+The same listener serves the OpenAI-compatible `POST /v1/chat/completions` and these endpoints, behind the same token, so the viewer's Playground can run edited requests. Each also answers on the API port.
+
+A **behaviour** is a list of ops that edit the model's activations while it runs. A request runs one by adding `"tunvord": {"behaviour": ...}` to its body: the behaviour itself (a manifest, below), or `"sha256:<hex>"` naming a file uploaded here. An edited request says so: its reply's `tunvord.edited` (and the first chunk's, when streamed), the `x-tunvord-behaviour` header, and the viewer stream's `edited`. When a behaviour edits the prompt, monitors still read it but say their thresholds aren't calibrated for it (`under_intervention`).
+
+| Op | Site | Does |
+|---|---|---|
+| `concept` | `blocks.L.hook_resid_post` | adds `strength` × `norm` × a unit `direction` |
+| `neurons` | `mlp.hook_post` (each neuron names its layer) | `off`, `clamp`, `amplify` or `add` (`x += strength` × the neuron's `delta`) |
+| `transplant` | `blocks.L.hook_resid_post` | over prompt rows `begin` to `begin + rows`, blends towards `source` rows by `alpha` |
+
+Each op takes an optional `schedule`: a `segment` (`prompt`, `thinking`, `answer` or `generated`) and a `fraction` of its positions, chosen by `seed`. A manifest:
+
+```json
+{"schema_version": "1.0", "name": "sea", "base_model": "Qwen3-1.7B",
+ "ops": [{"op": "concept", "site": "blocks.14.hook_resid_post",
+          "params": {"strength": 0.27, "norm": 41.5},
+          "tensors": {"direction": "sha256:..."}}]}
+```
+
+A tensor is a list of numbers, or the `sha256:` reference one of the endpoints below returned. Unknown ops and fields are refused; a newer minor schema loads with a warning; a behaviour made for another base model is refused; another file of the same model loads with a warning.
+
+| Endpoint | Does |
+|---|---|
+| `GET /v1/tunvord/ops` | the model's `base_model`, `layers`, `hidden`, `ffn`, and each op's `defaults`, with the model they were measured on |
+| `POST /v1/tunvord/concepts` | from `examples` and contrasting `twins` (and an optional `layer`): the `direction` (a reference), `norm`, `site`, and the 100 `neurons` that differ most, as `[layer, index, delta, z]` |
+| `POST /v1/tunvord/transplants` | from a `source` prompt and the target's `messages` (and optional `layer`, `source_span`, `target_span`): `begin`, `rows`, `source` (a reference), both prompts' tokens and the `links` between them. Without spans it takes the words that differ |
+| `POST /v1/tunvord/behaviours` | stores a manifest (`application/json`) or a behaviour file, and returns its `sha256` and manifest |
+| `GET /v1/tunvord/behaviours/<sha256>` | the stored file: safetensors, with the manifest under the `tunvord.behaviour` metadata key |
 
 ## Examples
 

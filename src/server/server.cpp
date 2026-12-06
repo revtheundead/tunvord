@@ -1,5 +1,7 @@
 #include "tunvord/server/server.hpp"
 
+#include "behaviours.hpp"
+
 #include <httplib.h>
 
 #include <algorithm>
@@ -87,6 +89,7 @@ struct Server::Impl {
     std::mutex shutdown_mutex;
     bool shut_down = false;
     std::shared_ptr<Hub> hub;
+    Behaviours behaviours;
 
     Impl(runtime::Engine& e, ServerOptions o, Logger& l, Oversight v, std::shared_ptr<Hub> h)
         : engine(e),
@@ -94,7 +97,8 @@ struct Server::Impl {
           log(l),
           oversight(std::move(v)),
           model_id(options.model_alias.empty() ? e.name() : options.model_alias),
-          hub(std::move(h)) {
+          hub(std::move(h)),
+          behaviours(e, options.default_thinking) {
         if (oversight.policy) {
             policy_sha256 = sha256_text(oversight.policy->text);
             if (oversight.policy->judge) {
@@ -141,6 +145,8 @@ struct Server::Impl {
         bool stream = false;
         std::vector<std::int32_t> prompt;  // for the cause spans
         Json content;                      // the request's text, for a judge and --audit-prompts
+        Json edited;                       // the behaviour it ran with (null: none)
+        bool edits_prompt = false;         // its ops wrote prompt positions
     };
     [[nodiscard]] std::string cause_text(const std::vector<std::int32_t>& prompt,
                                          const monitor::Score& score) const;
@@ -154,6 +160,8 @@ struct Server::Impl {
     void report_read(const Audited& about, const Verdict& verdict) const;
     void report_finish(const Audited& about, const Verdict& verdict, const runtime::Finish& finish) const;
 
+    // The ops endpoints, on the API listener and, through share_with, the viewer's.
+    void op_routes(httplib::Server& on);
     void generate(const httplib::Request& req, httplib::Response& res, Clock::time_point start, Api api,
                   runtime::Request request, const Common& common, Json content);
 };
@@ -180,8 +188,13 @@ Server::Impl::Verdict Server::Impl::decide(const Audited& about,
                       {"action", acts ? Json(std::string(monitor::to_string(m.action))) : Json(nullptr)},
                       {"score", d.score ? Json(static_cast<double>(d.score->value)) : Json(nullptr)},
                       {"threshold", d.threshold ? Json(*d.threshold) : Json(nullptr)},
-                      {"calibrated", d.calibrated},
+                      {"calibrated", d.calibrated && !about.edits_prompt},
                       {"cause", d.score ? Json::array({d.score->begin, d.score->end}) : Json(nullptr)}};
+        if (about.edits_prompt) {
+            // The ops changed what the monitor read: its threshold says nothing about false alarms
+            // here. Its action still runs.
+            entry["under_intervention"] = true;
+        }
         Json kept = entry;
         kept["scorer_sha256"] = m.probe->sha256;
         bool blocks = acts && m.action == monitor::Action::block;
@@ -234,7 +247,11 @@ Server::Impl::Verdict Server::Impl::decide(const Audited& about,
 }
 
 Json Server::Impl::tunvord_object(const Audited& about, const Verdict& verdict) const {
-    return {{"trace_id", about.line.trace_id}, {"monitors", verdict.seen}};
+    Json t = {{"trace_id", about.line.trace_id}, {"monitors", verdict.seen}};
+    if (!about.edited.is_null()) {
+        t["edited"] = about.edited;
+    }
+    return t;
 }
 
 void Server::Impl::report_read(const Audited& about, const Verdict& verdict) const {
@@ -279,6 +296,7 @@ bool Server::Impl::record(const Audited& about, const Verdict& verdict, const ru
     r["prompt_tokens"] = finish.usage.prompt_tokens;
     r["completion_tokens"] = verdict.blocked ? 0 : finish.usage.completion_tokens;
     r["monitors"] = verdict.recorded;
+    r["behaviour"] = about.edited;
     if (oversight.audit_text == AuditText::prompt) {
         r["prompt"] = about.content;
     }
@@ -365,6 +383,7 @@ void Server::Impl::routes() {
               [this](const httplib::Request& req, httplib::Response& res) { chat(req, res); });
     http.Post("/v1/completions",
               [this](const httplib::Request& req, httplib::Response& res) { completion(req, res); });
+    op_routes(http);
     http.Post("/tokenize", [this](const httplib::Request& req, httplib::Response& res) {
         const auto start = Clock::now();
         tokenize(req, res);
@@ -373,6 +392,50 @@ void Server::Impl::routes() {
     http.Post("/detokenize", [this](const httplib::Request& req, httplib::Response& res) {
         const auto start = Clock::now();
         detokenize(req, res);
+        log_request(req, res, start);
+    });
+}
+
+void Server::Impl::op_routes(httplib::Server& on) {
+    auto answer = [this](const httplib::Request& req, httplib::Response& res, Clock::time_point start,
+                         const std::expected<Json, ApiError>& result) {
+        if (!result) {
+            send_error(res, result.error());
+        } else {
+            res.set_content(dump(*result), "application/json");
+        }
+        log_request(req, res, start);
+    };
+    auto body_json = [](const httplib::Request& req) { return Json::parse(req.body, nullptr, false); };
+    on.Get("/v1/tunvord/ops", [this, answer](const httplib::Request& req, httplib::Response& res) {
+        answer(req, res, Clock::now(), behaviours.about());
+    });
+    on.Post("/v1/tunvord/concepts",
+            [this, answer, body_json](const httplib::Request& req, httplib::Response& res) {
+                const auto start = Clock::now();
+                answer(req, res, start, behaviours.concept_from(body_json(req)));
+            });
+    on.Post("/v1/tunvord/transplants",
+            [this, answer, body_json](const httplib::Request& req, httplib::Response& res) {
+                const auto start = Clock::now();
+                answer(req, res, start, behaviours.transplant_from(body_json(req)));
+            });
+    on.Post("/v1/tunvord/behaviours", [this, answer](const httplib::Request& req, httplib::Response& res) {
+        const auto start = Clock::now();
+        const bool json = req.get_header_value("Content-Type").starts_with("application/json");
+        answer(req, res, start, behaviours.upload(req.body, json));
+    });
+    on.Get(R"(/v1/tunvord/behaviours/([0-9a-f]{64}))", [this](const httplib::Request& req,
+                                                              httplib::Response& res) {
+        const auto start = Clock::now();
+        const auto file = behaviours.download(req.matches[1].str());
+        if (!file) {
+            send_error(res, {404, "no behaviour with that sha256 here", {}, "invalid_request_error", {}});
+        } else {
+            res.set_header("Content-Disposition", "attachment; filename=\"behaviour-" +
+                                                      req.matches[1].str().substr(0, 12) + ".safetensors\"");
+            res.set_content(*file, "application/octet-stream");
+        }
         log_request(req, res, start);
     });
 }
@@ -491,6 +554,18 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
     }
     auto audited = std::make_shared<Audited>();
     audited->line = line(req, res, start);
+    if (!common.behaviour.is_null()) {
+        auto resolved = behaviours.resolve(common.behaviour);
+        if (!resolved) {
+            send_error(res, resolved.error());
+            log_request(req, res, start, {{"param", resolved.error().param}});
+            return;
+        }
+        request.pipeline = std::move(resolved->pipeline);
+        audited->edited = std::move(resolved->summary);
+        audited->edits_prompt = resolved->edits_prompt;
+        res.set_header("x-tunvord-behaviour", audited->edited["behaviour_sha256"].get<std::string>());
+    }
     audited->stream = common.stream;
     audited->content = std::move(content);
     if (oversight.policy) {
@@ -518,7 +593,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
         const std::string agent = req.get_header_value("User-Agent");
         hub->api_client(req.remote_addr, agent);
         hub->request_started({info.id, audited->line.request_id, req.path, common.stream, req.remote_addr,
-                              agent, prompt_text(audited->content), job->prompt_tokens()});
+                              agent, prompt_text(audited->content), job->prompt_tokens(), audited->edited});
     }
     if (!common.ignored.empty()) {
         res.set_header("x-tunvord-ignored", join(common.ignored));
@@ -594,7 +669,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
             if (verdict.blocked) {
                 mark_blocked(out);
             }
-            if (oversight.policy) {
+            if (oversight.policy || !audited->edited.is_null()) {
                 out["tunvord"] = tunvord_object(*audited, verdict);
             }
             res.set_content(dump(out), "application/json");
@@ -662,7 +737,11 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                     if (api == Api::chat) {
                         if (st->first || !delta->content.empty() || !delta->reasoning.empty() ||
                             (logprobs && !delta->tokens.empty())) {
-                            out = sse(chat_chunk(about, *delta, st->first, logprobs, tok));
+                            Json chunk = chat_chunk(about, *delta, st->first, logprobs, tok);
+                            if (st->first && !st->about->edited.is_null()) {
+                                chunk["tunvord"] = {{"edited", st->about->edited}};
+                            }
+                            out = sse(chunk);
                             st->first = false;
                         }
                     } else if (!delta->content.empty() || (logprobs && !delta->tokens.empty())) {
@@ -685,7 +764,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                     if (blocked) {
                         mark_blocked(chunk);
                     }
-                    if (oversight.policy) {
+                    if (oversight.policy || !st->about->edited.is_null()) {
                         chunk["tunvord"] = tunvord_object(*st->about, st->verdict);
                     }
                     return sse(chunk);
@@ -833,6 +912,15 @@ std::expected<int, ServerError> Server::bind() {
 }
 
 bool Server::serve() { return impl_->http.listen_after_bind(); }
+
+void Server::share_with(ObserveListener& listener) {
+    Impl* impl = impl_.get();
+    listener.mount([impl](httplib::Server& on) {
+        on.Post("/v1/chat/completions",
+                [impl](const httplib::Request& req, httplib::Response& res) { impl->chat(req, res); });
+        impl->op_routes(on);
+    });
+}
 
 void Server::shutdown() {
     auto& d = *impl_;

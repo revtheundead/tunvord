@@ -48,6 +48,8 @@ class SafeTensorsWriter {
     void add(const std::string& name, std::span<const std::int32_t> values, std::vector<std::size_t> shape);
     [[nodiscard]] std::size_t bytes() const noexcept { return data_.size(); }
     [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
+    // The file's bytes, in memory; starts again empty.
+    [[nodiscard]] std::vector<std::byte> take(const std::map<std::string, std::string>& metadata = {});
     // Writes the file, flushes it to disk and starts again empty.
     [[nodiscard]] std::expected<void, Error> finish(const std::filesystem::path& path,
                                                     const std::map<std::string, std::string>& metadata = {});
