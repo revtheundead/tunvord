@@ -323,6 +323,7 @@ Json Hub::state() const {
               {"context", info_.context},
               {"max_streams", info_.max_streams},
               {"layers", info_.layers},
+              {"access", info_.access},
               {"started", started_ms_}}},
             {"monitors", info_.monitors}};
 }

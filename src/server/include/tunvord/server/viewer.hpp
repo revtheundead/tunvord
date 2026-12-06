@@ -36,7 +36,7 @@
 // /v1/viewer/events and JSON at /v1/viewer/{state,requests,system,clients}. See viewer/API.md.
 namespace tunvord::server {
 
-inline constexpr const char* kViewerSchema = "1.0";
+inline constexpr const char* kViewerSchema = "1.1";
 
 // What a viewer needs to know about the engine, sent in `hello` and /v1/viewer/state.
 struct EngineInfo {
@@ -49,6 +49,9 @@ struct EngineInfo {
     std::size_t context = 0;
     std::size_t max_streams = 0;
     std::size_t layers = 0;
+    // "local" when the listener is on loopback, "token" when other devices can reach it with the
+    // token. The viewer warns that everyone holding the link sees every prompt.
+    std::string access = "local";
     Json monitors = Json::array();  // name, action, calibrated
 };
 

@@ -61,7 +61,8 @@ TEST(Hub, HelloCarriesTheSchemaEngineAndRecentRequests) {
     ASSERT_GE(msgs.size(), 1U);
     EXPECT_EQ(msgs[0].first, "hello");
     const Json& hello = msgs[0].second;
-    EXPECT_EQ(hello["schema"], "1.0");
+    EXPECT_EQ(hello["schema"], "1.1");
+    EXPECT_EQ(hello["engine"]["access"], "local");
     EXPECT_EQ(hello["engine"]["backend"], "cpu");
     EXPECT_EQ(hello["engine"]["file_type"], "Q8_0");
     ASSERT_EQ(hello["requests"].size(), 1U);
@@ -327,7 +328,7 @@ TEST_F(Listener, ServesTheViewerAndTheStateOnLocalhost) {
     auto state = c.Get("/v1/viewer/state");
     ASSERT_TRUE(state);
     EXPECT_EQ(state->status, 200);
-    EXPECT_EQ(Json::parse(state->body)["schema"], "1.0");
+    EXPECT_EQ(Json::parse(state->body)["schema"], "1.1");
     auto bad = c.Get("/v1/viewer/system?since=soon");
     ASSERT_TRUE(bad);
     EXPECT_EQ(bad->status, 400);

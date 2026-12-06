@@ -12,6 +12,8 @@ export interface EngineInfo {
   context: number;
   max_streams: number;
   layers: number;
+  // Schema 1.1: "token" when other devices can open the viewer with the link's token.
+  access?: "local" | "token";
   started: number;
 }
 

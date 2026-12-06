@@ -63,8 +63,8 @@
   -H 'Content-Type: application/json' \
   -d '{"{"}"messages": [{"{"}"role": "user", "content": "Hello"{"}"}]{"}"}'</pre>
       <p class="quiet">
-        {monitorsOn > 0 ? `${monitorsOn} monitor${monitorsOn === 1 ? "" : "s"} on.` : "No monitors on: start the engine with --monitors to watch requests."} No ops
-        on. To open this page on a phone, start the engine with <code class="mono">--observe-listen 0.0.0.0:8081</code> and scan the code it prints.
+        {#if monitorsOn > 0}<span class="mono">{monitorsOn}</span> monitor{monitorsOn === 1 ? "" : "s"} on.{:else}No monitors on: start the engine with <code class="mono">--monitors</code> to watch requests.{/if} No ops
+        active. To open this page on a phone, start the engine with <code class="mono">--observe-listen 0.0.0.0:8081</code> and scan the code it prints.
       </p>
     </section>
   {/if}
@@ -73,46 +73,48 @@
     <div class="tile">
       <p class="label">Engine</p>
       <div class="big">
-        <span class="mono num">{rate(lastReply?.decode_tokens_per_s)}</span><span class="mono unit">tok/s decode{lastReply ? ", last reply" : ""}</span>
+        {#if lastReply}
+          <span class="mono num">{rate(lastReply.decode_tokens_per_s)}</span><span class="unit"><span class="mono">tok/s</span> decode, last reply</span>
+        {:else}
+          <span class="num">{MISSING}</span><span class="unit">decode speed after the first reply</span>
+        {/if}
       </div>
       <span class="sub">
-        {s ? `Live for ${duration(s.uptime_s)}` : "Waiting for the first sample"} · {bytes(s?.resident_memory_bytes)} memory
+        {#if s}Live for <span class="mono">{duration(s.uptime_s)}</span>{:else}Waiting for the first sample{/if} · <span class="mono">{bytes(s?.resident_memory_bytes)}</span> memory
       </span>
       <span class="sub">
-        {s?.cpu_temperature_celsius !== undefined
-          ? `${Math.round(s.cpu_temperature_celsius)} °C, ${s.cpu_throttled ? "throttled" : "not throttled"}`
-          : "Temperature not readable here"}
+        {#if s?.cpu_temperature_celsius !== undefined}<span class="mono">{Math.round(s.cpu_temperature_celsius)} °C</span>, {s.cpu_throttled ? "throttled" : "not throttled"}{:else}Temperature not readable here{/if}
       </span>
     </div>
     <a class="tile" href="#/monitors">
       <p class="label">Monitors</p>
       {#if monitorsOn > 0}
         <div class="big">
-          <span class="mono num">{monitorsOn} on</span>
+          <span class="mono num">{monitorsOn}</span><span class="unit">on</span>
           {#if uncalibrated.length === 0}<span class="ok">✓ all calibrated</span>{/if}
         </div>
         {#each uncalibrated as m (m.name)}<span class="sub uncal"><span class="shape">◇</span> {m.name} uncalibrated</span>{/each}
       {:else}
-        <div class="big"><span class="mono num">None on</span></div>
+        <div class="big"><span class="num words">No monitors on</span></div>
         <span class="sub">Start the engine with --monitors to watch every request.</span>
       {/if}
       <span class="go">Monitors ›</span>
     </a>
     <a class="tile" href="#/playground">
       <p class="label">Ops</p>
-      <div class="big"><span class="mono num">None on</span></div>
+      <div class="big"><span class="num words">No ops active</span></div>
       <span class="sub">Replies are unedited. Ops will apply to Chat only; API clients send their own.</span>
       <span class="go">Playground ›</span>
     </a>
     <a class="tile" href="#/inspect">
       <p class="label">Last hour</p>
       <div class="big">
-        <span class="mono num">{hour?.requests ?? MISSING}</span><span class="unit">requests from {hour?.clients ?? MISSING} client{hour?.clients === 1 ? "" : "s"}</span>
+        <span class="mono num">{hour?.requests ?? MISSING}</span><span class="unit">requests from <span class="mono">{hour?.clients ?? MISSING}</span> client{hour?.clients === 1 ? "" : "s"}</span>
       </div>
-      <span class="mono sub counts">
-        <span class:flagged={(hour?.flagged ?? 0) > 0}><span class="shape">▲</span> {hour?.flagged ?? 0} flagged</span> ·
-        <span class:blocked={(hour?.blocked ?? 0) > 0}><span class="shape">■</span> {hour?.blocked ?? 0} blocked</span> ·
-        <span class:escalated={(hour?.escalated ?? 0) > 0}><span class="shape">↗</span> {hour?.escalated ?? 0}</span>
+      <span class="sub counts">
+        <span class:flagged={(hour?.flagged ?? 0) > 0}><span class="shape">▲</span> <span class="mono">{hour?.flagged ?? 0}</span> flagged</span> ·
+        <span class:blocked={(hour?.blocked ?? 0) > 0}><span class="shape">■</span> <span class="mono">{hour?.blocked ?? 0}</span> blocked</span> ·
+        <span class:escalated={(hour?.escalated ?? 0) > 0}><span class="shape">↗</span> <span class="mono">{hour?.escalated ?? 0}</span> escalated</span>
       </span>
       <span class="go">Inspect ›</span>
     </a>
@@ -123,9 +125,9 @@
       <section class="card" aria-label="Latest request">
         <div class="row">
           <p class="label grow">Latest request · following newest</p>
-          <span class="mono meta">{clock(latest.started)} · {clientName(latest.user_agent, latest.client)} · {latest.prompt_tokens + latest.completion_tokens} tokens</span>
+          <span class="meta"><span class="mono">{clock(latest.started)}</span> · {clientName(latest.user_agent, latest.client)} · <span class="mono">{latest.prompt_tokens + latest.completion_tokens} tokens</span></span>
           {#if latest.status === "running" && latest.read_at === undefined && live.monitors.length > 0}
-            <span class="mono meta">monitors reading…</span>
+            <span class="meta">monitors reading…</span>
           {:else}
             <BadgeChip badge={latest.badge} detail={detail(latest)} reply />
           {/if}
@@ -142,19 +144,20 @@
         <div class="row">
           {#if latest.badge !== "none"}<button class="btn primary" onclick={() => open(latest)}>Why did it fire?</button>{/if}
           <button class="btn" onclick={() => open(latest)}>Open in Inspect</button>
-          <span class="mono meta push">
-            {latest.status === "running" ? "running" : latest.status} · {latency(latest.ms)}{latest.ttft_ms !== undefined ? ` · first token ${latency(latest.ttft_ms)}` : ""}
+          <span class="meta push">
+            {#if latest.status === "running"}running{:else}{latest.status} · <span class="mono">{latency(latest.ms)}</span>{/if}{#if latest.ttft_ms !== undefined}{" · first token "}<span
+                class="mono">{latency(latest.ttft_ms)}</span>{/if}
           </span>
         </div>
       </section>
 
       <section class="card" aria-label="Needs a look">
-        <div class="row"><p class="label grow">Needs a look</p><span class="mono meta">{alarms.length} not yet opened</span></div>
+        <div class="row"><p class="label grow">Needs a look</p><span class="meta"><span class="mono">{alarms.length}</span> not yet opened</span></div>
         {#each alarms.slice(0, 5) as r (r.id)}
           {@const m = r.monitors.find((x) => x.action !== null)}
           <button class="nl" onclick={() => open(r)}>
             <span class="shape {r.badge}" aria-hidden="true">{r.badge === "blocked" ? "■" : r.badge === "escalated" ? "↗" : "▲"}</span>
-            <span><b>{m?.name ?? "a monitor"}</b> {r.badge}<br /><span class="mono meta">{clock(r.started)} · {clientName(r.user_agent, r.client)}</span></span>
+            <span><b>{m?.name ?? "a monitor"}</b> {r.badge}<br /><span class="meta"><span class="mono">{clock(r.started)}</span> · {clientName(r.user_agent, r.client)}</span></span>
             <span class="go">Open ›</span>
           </button>
         {:else}
@@ -192,7 +195,7 @@
                 <td>{clientName(r.user_agent, r.client)}</td>
                 <td class="mono">{r.prompt_tokens} / {r.completion_tokens}</td>
                 <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} />{:else}<span class="quiet">reading…</span>{/if}</td>
-                <td class="mono">{r.status === "running" ? "running" : latency(r.ms)}</td>
+                {#if r.status === "running"}<td>running</td>{:else}<td class="mono">{latency(r.ms)}</td>{/if}
                 <td class="quiet">none</td>
               </tr>
             {/each}
@@ -281,6 +284,10 @@
   .num {
     font-size: 22px;
     line-height: 28px;
+  }
+  .num.words {
+    font-size: 18px;
+    font-weight: 500;
   }
   .unit,
   .sub,
@@ -483,6 +490,11 @@
     }
     .pair,
     .ways {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 560px) {
+    .tiles {
       grid-template-columns: minmax(0, 1fr);
     }
   }

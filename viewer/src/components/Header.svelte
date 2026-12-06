@@ -14,7 +14,7 @@
       case "reconnecting":
         return { cls: "reconnecting", text: "reconnecting", label: "Reconnecting to the engine" };
       case "offline":
-        return { cls: "offline", text: `offline · retry in ${live.retryIn} s`, label: "The engine isn't answering" };
+        return { cls: "offline", text: "offline · retry in", seconds: live.retryIn, label: "The engine isn't answering" };
       default:
         return { cls: "offline", text: "not connected", label: live.problem };
     }
@@ -44,8 +44,8 @@
         title="Open any request to pin it"
         onclick={() => focus.pinned && go("inspect", focus.pinned)}>Pinned</button>
     </div>
-    <span class="pill mono {pill.cls}" role="status" aria-label={pill.label} title={pill.label}>
-      <span class="dot" aria-hidden="true"></span>{pill.text}
+    <span class="pill {pill.cls}" role="status" aria-label={pill.label} title={pill.label}>
+      <span class="dot" aria-hidden="true"></span>{pill.text}{#if "seconds" in pill}&nbsp;<span class="mono">{pill.seconds} s</span>{/if}
     </span>
     <button class="theme" aria-label="Theme: {theme.choice}. Switch to {next[theme.choice]}" title="Theme: {theme.choice}" onclick={() => applyTheme(next[theme.choice])}>
       {#if theme.choice === "dark"}
@@ -112,6 +112,7 @@
     border-bottom-color: var(--accent);
   }
   .controls {
+    margin-left: auto;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -199,6 +200,15 @@
     color: var(--ink);
   }
   @media (max-width: 720px) {
+    header {
+      flex-wrap: nowrap;
+      min-height: 48px;
+    }
+    /* One row on a phone: the model and CPU path move into the strip's expanded part. */
+    .model,
+    .path {
+      display: none;
+    }
     nav {
       display: none;
     }

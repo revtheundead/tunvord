@@ -8,32 +8,48 @@
   let open = $state(false);
 
   const kv = $derived(s && s.kv_blocks_total > 0 ? s.kv_blocks_used / s.kv_blocks_total : undefined);
-  const temp = $derived.by(() => {
-    if (!s || s.cpu_temperature_celsius === undefined) return MISSING;
-    const state = s.cpu_throttled === undefined ? "" : s.cpu_throttled ? " · throttled" : " · not throttled";
-    return `${Math.round(s.cpu_temperature_celsius)} °C${state}`;
-  });
+  const engine = $derived(live.engine);
+  // No request running: a rate of 0.0 would read as a measurement, so the strip says so in words.
+  const idle = $derived(s !== null && s !== undefined && s.streams_active === 0);
+  const temp = $derived(s && s.cpu_temperature_celsius !== undefined ? `${Math.round(s.cpu_temperature_celsius)} °C` : MISSING);
+  const throttle = $derived(!s || s.cpu_throttled === undefined ? "" : s.cpu_throttled ? " · throttled" : " · not throttled");
   const unreadable = "This machine doesn't let the engine read it";
 </script>
 
-<section class="strip mono" class:open aria-label="Engine statistics">
+<section class="strip" class:open aria-label="Engine statistics">
   <button class="toggle" aria-expanded={open} onclick={() => (open = !open)}>
-    <span class="st"><span>decode</span><span>{rate(s?.decode_tokens_per_s)} tok/s</span></span>
-    <span class="st phone-only"><span>temp</span><span title={temp === MISSING ? unreadable : undefined}>{temp}</span></span>
+    <span class="st"><span>decode</span>{@render tokRate(s?.decode_tokens_per_s)}</span>
+    <span class="st phone-only"><span>temp</span>{@render tempValue()}</span>
     <span class="more phone-only" aria-hidden="true">{open ? "less" : "more"}</span>
   </button>
-  <span class="st rest first"><span>prefill</span><span>{rate(s?.prefill_tokens_per_s)} tok/s</span></span>
-  <span class="st rest"><span>req/min</span><span>{s ? s.requests_per_minute : MISSING}</span></span>
-  <span class="st rest"><span>streams</span><span>{s ? `${s.streams_active} active · ${s.streams_queued} queued` : MISSING}</span></span>
-  <span class="st rest"><span>KV</span><span>{percent(kv)}</span></span>
-  <span class="st rest"><span>mem</span><span title={s && s.resident_memory_bytes === undefined ? unreadable : undefined}>{bytes(s?.resident_memory_bytes)}</span></span>
-  <span class="st rest"><span>CPU</span><span title={s && s.cpu_utilisation === undefined ? unreadable : undefined}>{percent(s?.cpu_utilisation)}</span></span>
-  <span class="st rest desk-only"><span>temp</span><span title={temp === MISSING ? unreadable : undefined}>{temp}</span></span>
+  <span class="st rest first"><span>prefill</span>{@render tokRate(s?.prefill_tokens_per_s)}</span>
+  <span class="st rest"><span>req/min</span><span class="v mono">{s ? s.requests_per_minute : MISSING}</span></span>
+  <span class="st rest"><span>streams</span>{#if s}<span class="v"><span class="mono">{s.streams_active}</span> active · <span class="mono">{s.streams_queued}</span> queued</span>{:else}<span class="v">{MISSING}</span>{/if}</span>
+  <span class="st rest"><span>KV</span><span class="v mono">{percent(kv)}</span></span>
+  <span class="st rest"><span>mem</span><span class="v mono" title={s && s.resident_memory_bytes === undefined ? unreadable : undefined}>{bytes(s?.resident_memory_bytes)}</span></span>
+  <span class="st rest"><span>CPU</span><span class="v mono" title={s && s.cpu_utilisation === undefined ? unreadable : undefined}>{percent(s?.cpu_utilisation)}</span></span>
+  <span class="st rest desk-only"><span>temp</span>{@render tempValue()}</span>
+  {#if engine}
+    <span class="st rest phone-only engine"><span>model</span><span class="v mono">{engine.model}{engine.file_type ? ` · ${engine.file_type}` : ""}</span></span>
+    <span class="st rest phone-only engine"><span>CPU path</span><span class="v mono">{engine.isa.toUpperCase()} · {engine.threads} threads</span></span>
+  {/if}
 </section>
+
+{#snippet tokRate(v: number | undefined)}
+  {#if !s}<span class="v">{MISSING}</span>
+  {:else if idle}<span class="v">idle</span>
+  {:else}<span class="v mono">{rate(v)} tok/s</span>{/if}
+{/snippet}
+
+{#snippet tempValue()}
+  {#if temp === MISSING}<span class="v" title={unreadable}>{MISSING}</span>
+  {:else}<span class="v"><span class="mono">{temp}</span>{throttle}</span>{/if}
+{/snippet}
 
 <style>
   .strip {
     display: flex;
+    font-variant-numeric: tabular-nums;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 22px;
@@ -52,8 +68,11 @@
     align-items: baseline;
     white-space: nowrap;
   }
-  .st span:first-child {
+  .st > span:first-child {
     color: var(--ink-2);
+  }
+  .v {
+    color: var(--ink);
   }
   .first {
     order: -1;
@@ -92,6 +111,10 @@
     }
     .open .rest.desk-only {
       display: none;
+    }
+    .open .rest.engine {
+      display: flex;
+      width: 100%;
     }
   }
 </style>

@@ -4,7 +4,7 @@ What the engine is doing, for the web viewer and for any other client: a script,
 
 `tunvord serve` starts it on a second listener, `127.0.0.1:8081` by default, next to the OpenAI-compatible API on 8080. The same listener serves the viewer's page at `/`.
 
-Schema version **1.0**. Every response and the stream's `hello` event carry `"schema": "1.0"`. Minor versions only add optional fields. A client should refuse a newer major version with a clear message.
+Schema version **1.1**. Every response and the stream's `hello` event carry `"schema": "1.1"`. Minor versions only add optional fields; 1.1 added `engine.access`. A client should refuse a newer major version with a clear message.
 
 ## Access
 
@@ -79,7 +79,7 @@ Read from `/proc`, `/sys` and the engine once a second; the last 15 minutes are 
 
 | Endpoint | Returns |
 |---|---|
-| `GET /v1/viewer/state` | `engine`: `version`, `model`, `file_type` (quantisation), `backend`, `isa`, `threads`, `context`, `max_streams`, `layers`, `started`; and `monitors`: `name`, `action`, `calibrated` |
+| `GET /v1/viewer/state` | `engine`: `version`, `model`, `file_type` (quantisation), `backend`, `isa`, `threads`, `context`, `max_streams`, `layers`, `access` (`local` on loopback, `token` when other devices can connect), `started`; and `monitors`: `name`, `action`, `calibrated` |
 | `GET /v1/viewer/requests` | the 200 newest `requests`, newest first |
 | `GET /v1/viewer/system?since=T` | `samples` after time `T` (ms since 1970), oldest first; all 900 without `since` |
 | `GET /v1/viewer/clients` | `viewers` (connected now: `address`, `user_agent`, `since`) and `api` (seen in the last hour: `address`, `user_agent`, `last_seen`, `requests`). Addresses and user agents only, never prompts |

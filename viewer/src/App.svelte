@@ -22,6 +22,11 @@
 <a class="skip" href="#main">Skip to content</a>
 <Header />
 <SystemStrip />
+{#if live.engine?.access === "token"}
+  <p class="shared" role="note">
+    <b>Shared on your network.</b> Anyone who can open this page sees every request's prompts and replies, from every client. The link changes when the engine restarts.
+  </p>
+{/if}
 <main id="main" tabindex="-1">
   {#if route.tab === "overview"}
     <Overview />
@@ -46,6 +51,18 @@
     z-index: 10;
     background: var(--raised);
     padding: 6px 10px;
+  }
+  .shared {
+    margin: 0;
+    padding: 6px 20px;
+    font-size: 12px;
+    color: var(--ink-2);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .shared b {
+    color: var(--ink);
+    font-weight: 600;
   }
   main:focus {
     outline: none;

@@ -550,6 +550,10 @@ int serve(std::span<const std::string_view> args) {
                                          {"calibrated", !m.threshold && m.probe->calibration.has_value()}});
             }
         }
+        if (!server::is_loopback(oo.host)) {
+            oo.token = server::observe_token();
+            info.access = "token";
+        }
         hub = std::make_shared<server::Hub>(std::move(info));
         sampler = std::make_unique<server::SystemSampler>(*hub, **engine);
         const auto& found = sampler->sources();
@@ -558,9 +562,6 @@ int serve(std::span<const std::string_view> args) {
                  {"cpu_temperature",
                   found.thermal_zone.empty() ? server::Json(nullptr) : server::Json(found.thermal_zone)},
                  {"throttle_count", found.throttle_count}});
-        if (!server::is_loopback(oo.host)) {
-            oo.token = server::observe_token();
-        }
         listener = std::make_unique<server::ObserveListener>(*hub, oo, log);
         auto observe_port = listener->start();
         if (!observe_port) {
