@@ -3,6 +3,7 @@
   import Header from "./components/Header.svelte";
   import Overview from "./components/Overview.svelte";
   import Placeholder from "./components/Placeholder.svelte";
+  import Playground from "./components/Playground.svelte";
   import SystemStrip from "./components/SystemStrip.svelte";
   import { live, loadTheme, readHash, route, TAB_NAMES, TABS, takeToken } from "./lib/app.svelte";
 
@@ -30,6 +31,8 @@
 <main id="main" tabindex="-1">
   {#if route.tab === "overview"}
     <Overview />
+  {:else if route.tab === "playground"}
+    <Playground />
   {:else}
     <Placeholder />
   {/if}

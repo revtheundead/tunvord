@@ -59,6 +59,8 @@ export interface RequestInfo {
   ms?: number;
   ttft_ms?: number;
   decode_tokens_per_s?: number;
+  // The behaviour it ran with, when it ran edited.
+  edited?: { behaviour_sha256: string; name: string; ops: { op: string; segment: string }[]; edits_prompt: boolean };
 }
 
 export interface LastHour {

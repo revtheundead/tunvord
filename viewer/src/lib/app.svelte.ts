@@ -1,6 +1,7 @@
 // What the whole viewer shares: the live state, the route, the theme and request focus.
 
 import { Live, Opened } from "./live.svelte";
+import { Playground } from "./playground.svelte";
 
 export const TABS = ["overview", "chat", "playground", "inspect", "monitors"] as const;
 export type Tab = (typeof TABS)[number];
@@ -14,6 +15,7 @@ export const TAB_NAMES: Record<Tab, string> = {
 
 export const live = new Live();
 export const opened = new Opened();
+export const playground = new Playground();
 
 // The URL hash mirrors where you are: #/inspect/<id>, so reload, back and shared links work.
 export const route = $state<{ tab: Tab; rest: string }>({ tab: "overview", rest: "" });

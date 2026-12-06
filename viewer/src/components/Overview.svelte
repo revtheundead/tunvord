@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { focus, go, live, opened } from "../lib/app.svelte";
+  import { focus, go, live, opened, playground } from "../lib/app.svelte";
   import { bytes, clientName, clock, duration, latency, MISSING, rate, splitCause } from "../lib/format";
   import type { RequestInfo } from "../lib/types";
   import BadgeChip from "./BadgeChip.svelte";
@@ -14,6 +14,7 @@
   const recent = $derived(live.requests.slice(0, 5));
   const monitorsOn = $derived(live.monitors.length);
   const uncalibrated = $derived(live.monitors.filter((m) => !m.calibrated));
+  const playgroundOn = $derived(playground.ops.filter((o) => o.on).length);
   const firstRun = $derived(live.connection === "live" && live.requests.length === 0);
   const apiPort = $derived(location.port === "8081" ? "8080" : "<API port>");
 
@@ -104,6 +105,7 @@
       <p class="label">Ops</p>
       <div class="big"><span class="num words">No ops active</span></div>
       <span class="sub">Replies are unedited. Ops will apply to Chat only; API clients send their own.</span>
+      {#if playgroundOn > 0}<span class="sub">The Playground is comparing <span class="edited">◆ {playground.name}</span>, <span class="mono">{playgroundOn}</span> op{playgroundOn === 1 ? "" : "s"}, on its own prompt.</span>{/if}
       <span class="go">Playground ›</span>
     </a>
     <a class="tile" href="#/inspect">
@@ -196,7 +198,7 @@
                 <td class="mono">{r.prompt_tokens} / {r.completion_tokens}</td>
                 <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} />{:else}<span class="quiet">reading…</span>{/if}</td>
                 {#if r.status === "running"}<td>running</td>{:else}<td class="mono">{latency(r.ms)}</td>{/if}
-                <td class="quiet">none</td>
+                <td>{#if r.edited}<span class="edited"><span class="shape" aria-hidden="true">◆</span> <span class="mono">{r.edited.ops.length}</span> op{r.edited.ops.length === 1 ? "" : "s"}</span>{:else}<span class="quiet">none</span>{/if}</td>
               </tr>
             {/each}
           </tbody>
@@ -301,6 +303,9 @@
   }
   .uncal {
     color: var(--blue);
+  }
+  .edited {
+    color: var(--teal);
   }
   .go {
     margin-top: auto;
