@@ -1,13 +1,19 @@
 #include "tunvord/cli/cli.hpp"
 
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -30,6 +36,7 @@
 #include "tunvord/runtime/memory.hpp"
 #include "tunvord/server/access.hpp"
 #include "tunvord/server/audit.hpp"
+#include "tunvord/server/qr.hpp"
 #include "tunvord/server/server.hpp"
 #include "tunvord/server/sha256.hpp"
 #include "tunvord/version.hpp"
@@ -127,6 +134,37 @@ std::string load_monitors(const std::string& file, runtime::EngineOptions& eo, s
     }
     oversight.policy = std::make_shared<const monitor::Policy>(std::move(*policy));
     return {};
+}
+
+// This machine's IPv4 addresses that other devices can reach: up, not loopback, private ranges first.
+std::vector<std::string> lan_addresses() {
+    std::vector<std::pair<bool, std::string>> found;
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) {
+        return {};
+    }
+    for (const ifaddrs* a = list; a != nullptr; a = a->ifa_next) {
+        if (a->ifa_addr == nullptr || a->ifa_addr->sa_family != AF_INET || (a->ifa_flags & IFF_UP) == 0U ||
+            (a->ifa_flags & IFF_LOOPBACK) != 0U) {
+            continue;
+        }
+        sockaddr_in in{};
+        std::memcpy(&in, a->ifa_addr, sizeof in);
+        const std::uint32_t ip = ntohl(in.sin_addr.s_addr);
+        const bool private_range = (ip >> 24U) == 10U || (ip >> 20U) == 0xAC1U || (ip >> 16U) == 0xC0A8U;
+        std::array<char, INET_ADDRSTRLEN> text{};
+        if (inet_ntop(AF_INET, &in.sin_addr, text.data(), text.size()) != nullptr) {
+            found.emplace_back(!private_range, text.data());
+        }
+    }
+    freeifaddrs(list);
+    std::ranges::stable_sort(found, {}, &std::pair<bool, std::string>::first);
+    std::vector<std::string> out;
+    out.reserve(found.size());
+    for (auto& [rank, ip] : found) {
+        out.push_back(std::move(ip));
+    }
+    return out;
 }
 
 int serve(std::span<const std::string_view> args) {
@@ -529,13 +567,23 @@ int serve(std::span<const std::string_view> args) {
             log.log(server::LogLevel::error, "observe.listen_failed", {{"error", observe_port.error()}});
             return 1;
         }
-        const std::string shown =
-            oo.host == "0.0.0.0" || oo.host == "::" ? "<this machine's address>" : oo.host;
+        const bool any = oo.host == "0.0.0.0" || oo.host == "::";
+        const auto addresses = any ? lan_addresses() : std::vector<std::string>{};
+        const std::string shown = !any                ? oo.host
+                                  : addresses.empty() ? std::string("<this machine's address>")
+                                                      : addresses.front();
         const std::string url =
             "http://" + (shown.find(':') != std::string::npos ? "[" + shown + "]" : shown) + ":" +
             std::to_string(*observe_port) + "/" + (oo.token.empty() ? "" : "#token=" + oo.token);
         log.log(server::LogLevel::info, "observe.listening",
                 {{"host", oo.host}, {"port", *observe_port}, {"token", !oo.token.empty()}, {"url", url}});
+        if (!oo.token.empty() && shown.front() != '<' && isatty(STDERR_FILENO) != 0) {
+            // For a phone: scan it on the same network. The token is in the fragment, which the
+            // page sends once and clears, so it stays out of logs and history.
+            const std::string code = server::qr_terminal(url);
+            (void)std::fprintf(stderr, "\nOpen the viewer on a phone on this network:\n%s%s\n", code.c_str(),
+                               url.c_str());
+        }
     }
     server::Server server(**engine, so, log, std::move(oversight), hub);
     auto port_bound = server.bind();

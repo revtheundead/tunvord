@@ -54,3 +54,11 @@ FetchContent_Declare(tomlplusplus
   URL_HASH SHA256=4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b
   SOURCE_SUBDIR header-only
   EXCLUDE_FROM_ALL SYSTEM)
+
+# QR codes for the observe listener's URL beyond localhost, shown in the terminal at startup.
+# One C++ file; the archive's own build files are skipped.
+FetchContent_Declare(qrcodegen
+  URL https://github.com/nayuki/QR-Code-generator/archive/refs/tags/v1.8.0.tar.gz
+  URL_HASH SHA256=2ec0a4d33d6f521c942eeaf473d42d5fe139abcfa57d2beffe10c5cf7d34ae60
+  SOURCE_SUBDIR no-cmake-project
+  EXCLUDE_FROM_ALL SYSTEM)

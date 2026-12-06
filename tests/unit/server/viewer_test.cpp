@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "tunvord/server/qr.hpp"
 #include "tunvord/server/server.hpp"
 
 namespace {
@@ -457,6 +458,33 @@ TEST(ViewerEndToEnd, AViewerSeesARealRequestAndSystemSamples) {
     const Json samples = hub->system()["samples"];
     ASSERT_FALSE(samples.empty());
     EXPECT_GT(samples.back()["generated_tokens_total"].get<std::uint64_t>(), 0U);
+}
+
+// A phone URL with a 64-character token: version 6 at level M (41 modules), plus the quiet zone.
+TEST(Qr, ATokenUrlDrawsASquareCodeWithItsQuietZone) {
+    const std::string code = sv::qr_terminal("http://192.168.1.20:8081/#token=" + std::string(64, 'a'));
+    std::vector<std::string> lines;
+    for (std::size_t at = 0; at < code.size();) {
+        const auto end = code.find('\n', at);
+        lines.push_back(code.substr(at, end - at));
+        at = end + 1;
+    }
+    // Every cell is one 3-byte half or full block, or a space.
+    auto cells = [](const std::string& line) {
+        std::size_t n = 0;
+        for (const char c : line) {
+            n += (static_cast<unsigned char>(c) & 0xC0U) != 0x80U ? 1 : 0;
+        }
+        return n;
+    };
+    const std::size_t width = cells(lines.front());
+    for (const auto& line : lines) {
+        EXPECT_EQ(cells(line), width);
+    }
+    EXPECT_EQ(lines.size(), (width + 1) / 2);
+    EXPECT_GE(width, 41U + 8U);
+    // The quiet zone's first two rows are all light: full blocks.
+    EXPECT_EQ(lines.front().find(' '), std::string::npos);
 }
 
 TEST(ListenerOptions, BeyondLocalhostWithoutATokenIsRefused) {

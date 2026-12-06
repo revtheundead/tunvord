@@ -22,6 +22,13 @@ target_link_libraries(tunvord_httplib INTERFACE mbedtls mbedx509 tfpsacrypto Thr
 tunvord_add_library(server DEPENDS runtime)
 target_link_libraries(tunvord_server PRIVATE tunvord_httplib)
 
+# Nayuki's QR Code generator, built as its own library without the project's warnings.
+FetchContent_MakeAvailable(qrcodegen)
+add_library(tunvord_qrcodegen STATIC "${qrcodegen_SOURCE_DIR}/cpp/qrcodegen.cpp")
+target_include_directories(tunvord_qrcodegen SYSTEM PUBLIC "${qrcodegen_SOURCE_DIR}/cpp")
+target_compile_features(tunvord_qrcodegen PUBLIC cxx_std_23)
+target_link_libraries(tunvord_server PRIVATE tunvord_qrcodegen)
+
 # The viewer's built files, embedded in the binary. CI and releases build them with the pinned
 # Node; without them the listener serves a page saying how to build them.
 set(TUNVORD_VIEWER_DIST "${PROJECT_SOURCE_DIR}/viewer/dist" CACHE PATH "the viewer's built files (viewer/dist)")

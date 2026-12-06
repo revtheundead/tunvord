@@ -57,6 +57,7 @@ Pinned in `cmake/deps.cmake` by URL and SHA-256, downloaded into `.cache/fetchco
 | `httplib` | 0.69.0 | MIT | the HTTP server for the OpenAI API and the client for `tunvord pull`, header-only, TLS through Mbed TLS | [GitHub tag archive](https://github.com/yhirose/cpp-httplib/releases/tag/v0.69.0), checked 2026-12-01 |
 | `mbedtls` | 4.1.2 (4.1 LTS, supported to March 2029) | Apache-2.0 OR GPL-2.0-or-later (used under Apache-2.0) | TLS for `tunvord pull`, and the SHA-256 that checks model files | [GitHub release asset](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2), checked 2026-12-01 against the release's sha256sum file |
 | `tomlplusplus` | 3.5.1 | MIT | the monitor policy file, header-only | [GitHub tag archive](https://github.com/marzer/tomlplusplus/releases/tag/v3.5.1), checked 2026-12-04 |
+| `qrcodegen` | 1.8.0 | MIT | the QR code for the viewer's URL beyond localhost, printed in the terminal | [GitHub tag archive](https://github.com/nayuki/QR-Code-generator/releases/tag/v1.8.0), checked 2026-12-06 |
 
 ## Python
 
