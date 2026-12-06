@@ -1,0 +1,29 @@
+{
+  "name": "tunvord-viewer",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --fail-on-warnings",
+    "test": "vitest run",
+    "check:contrast": "node checks/contrast.mjs",
+    "check:size": "node checks/size.mjs"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@tsconfig/svelte": "5.0.9",
+    "@types/node": "26.6.11",
+    "axe-core": "4.14.1",
+    "playwright-core": "1.65.2",
+    "svelte": "5.60.2",
+    "svelte-check": "4.7.9",
+    "typescript": "6.0.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": "26.14.0"
+  }
+}

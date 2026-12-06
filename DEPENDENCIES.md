@@ -12,6 +12,7 @@ Pinned in `cmake/toolchain.json`, fetched and checked by `scripts/toolchain.py` 
 | `ninja` | 1.13.2 | Apache-2.0 | build runner | [GitHub release](https://github.com/ninja-build/ninja/releases/tag/v1.13.2) |
 | `llvm` | 22.1.8 | Apache-2.0 WITH LLVM-exception | Clang, libc++ and lld for the glibc test lane (sanitizers, clang-tidy) | [GitHub release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-22.1.8) |
 | `zig` | 0.17.1 | MIT | fallback static musl compiler (`zig c++`) | [ziglang.org index](https://ziglang.org/download/index.json) |
+| `node` | 26.14.0 (LTS) | MIT | builds the viewer's assets only; never shipped or run by the engine | [nodejs.org SHASUMS256](https://nodejs.org/dist/v26.14.0/SHASUMS256.txt), checked 2026-12-06 |
 | `llama_cpp` | v1.1.0, commit `171527522610996f5f0acf12334e185156ca8f44` | MIT | offline model tool only, never linked: its converter writes the BF16 base GGUF and its quantiser the ladder | [GitHub release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0), source archive pinned by SHA-256, checked 2026-12-01 |
 | `gcc-14` | Ubuntu 24.04 package | GPL-3.0-or-later WITH GCC-exception-3.1 | GCC test lane, CI only | Ubuntu 24.04 runner image |
 | `g++-14-aarch64-linux-gnu` | Ubuntu 24.04 package | GPL-3.0-or-later WITH GCC-exception-3.1 | cross compiler for the Cortex-A53 check, CI and local builds only | Ubuntu 24.04 archive |
@@ -70,7 +71,8 @@ Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), manag
 | `huggingface-hub` | 2.5.0 | Apache-2.0 | `reference` extra: pinned downloads |
 | `pyarrow` | 26.0.1 | Apache-2.0 | `train` extra: reads the pinned Parquet datasets. [PyPI](https://pypi.org/project/pyarrow/26.0.1/), checked 2026-12-03 |
 | `scipy` | 1.18.1 | BSD-3-Clause | `train` extra: binomial and beta quantiles for thresholds and bounds. [PyPI](https://pypi.org/project/scipy/1.18.1/), checked 2026-12-03 |
-| `hulder` | 0.4.0 | Apache-2.0 | dev group: the monitor gate, and the contract test of the threshold rule. [PyPI](https://pypi.org/project/hulder/0.4.0/), checked 2026-12-03 |
+| `hulder` | 0.5.0 | Apache-2.0 | dev group and `train` extra: the monitor gate, and the probes' thresholds (`hulder.calibrate`). [PyPI](https://pypi.org/project/hulder/0.5.0/), checked 2026-12-06 |
+| `colorspacious` | 1.1.2 | MIT | dev group: the viewer's colour-map check, simulating colour-vision deficiencies in CAM02-UCS. [PyPI](https://pypi.org/project/colorspacious/1.1.2/), checked 2026-12-06 |
 | `hatchling` | 1.33.0 | MIT | build backend |
 | `pytest` | 9.2.0 | MIT | tests |
 | `ruff` | 0.17.6 | MIT | Python lint and format |
@@ -81,6 +83,26 @@ Locked in `uv.lock`. Python itself is CPython 3.12.16 (`.python-version`), manag
 | `sentencepiece` | 0.2.3 | Apache-2.0 | `convert` extra: llama.cpp's converter imports it before falling back to Qwen's BPE vocabulary. [PyPI](https://pypi.org/project/sentencepiece/0.2.3/), checked 2026-12-01 |
 | `modal` | 1.7.0 | Apache-2.0 | dev group: the client for jobs run on Modal (the full correctness check). [PyPI](https://pypi.org/project/modal/1.7.0/), licence from the modal-labs/modal-client repository, checked 2026-12-01 |
 | `gguf` | 0.19.0 | MIT | dev group: writes the test fixtures (the tiny model and the kernel blocks) and dequantises their blocks independently of the engine. [PyPI](https://pypi.org/project/gguf/0.19.0/), checked 2026-12-01 |
+
+## Viewer
+
+Exact versions in `viewer/package.json`, locked with integrity hashes in `viewer/package-lock.json`. Built by the pinned Node; nothing here runs in the engine except the built files it embeds.
+
+| Name | Version | Licence | Job |
+|---|---|---|---|
+| `svelte` | 5.60.2 | MIT | UI components, compiled into the built files |
+| `vite` | 8.4.1 | MIT | build |
+| `@sveltejs/vite-plugin-svelte` | 7.3.3 | MIT | build |
+| `typescript` | 6.0.3 | Apache-2.0 | type checking (svelte-check 4.7.9 accepts TypeScript 5 and 6, not 7) |
+| `svelte-check` | 4.7.9 | MIT | type checking |
+| `@tsconfig/svelte` | 5.0.9 | MIT | TypeScript settings |
+| `@types/node` | 26.6.11 | MIT | types for the build scripts |
+| `vitest` | 5.1.2 | MIT | unit tests |
+| `axe-core` | 4.14.1 | MPL-2.0 | the contrast check, run in Chromium; never shipped |
+| `playwright-core` | 1.65.2 | Apache-2.0 | drives headless Chromium for the contrast check; never shipped |
+| Chromium headless shell | the build pinned by `playwright-core` 1.65.2 | BSD-3-Clause and others | CI's contrast check only |
+| IBM Plex Mono | 2.5.0 (`@ibm/plex-mono@1.1.0`), Latin subset renamed Tunvord Mono by `viewer/scripts/font.py` | OFL-1.1 | the mono font, embedded |
+| seaborn's mako table | seaborn 0.13.2, `seaborn/cm.py` | BSD-3-Clause | the EEG colour map, 256 entries, embedded |
 
 ## Models
 

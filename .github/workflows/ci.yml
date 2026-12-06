@@ -91,6 +91,50 @@ jobs:
           # The fuzz targets exist only in the clang-fuzz build; the fuzz job lints them there.
           git ls-files '*.cpp' ':!tests/fuzz/' | xargs uv run --no-sync clang-tidy -p build/clang-debug --quiet
 
+  # The viewer: types, tests, build, the gzipped size budget, and the colour checks that fail a
+  # token change dropping any pair under its bar (text 4.5:1 by axe, non-text 3:1, the EEG map).
+  viewer:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            .cache/downloads
+            ~/.npm
+          key: viewer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/toolchain.json', 'viewer/package-lock.json') }}
+      - name: Node
+        working-directory: .
+        run: |
+          python3 scripts/toolchain.py fetch node
+          echo "$PWD/.cache/toolchain/node/bin" >> "$GITHUB_PATH"
+      - name: Packages
+        run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npm run check
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Size budget (200 KB gzipped)
+        run: npm run check:size
+      - name: Chromium for axe
+        run: npx playwright-core install --with-deps chromium-headless-shell
+      - name: Contrast (axe in Chromium, both themes)
+        run: npm run check:contrast
+      - name: EEG colour map in simulated colour-vision deficiencies
+        working-directory: .
+        run: |
+          uv sync --locked
+          uv run --no-sync python viewer/checks/mako.py
+
   python:
     runs-on: ubuntu-24.04
     steps:

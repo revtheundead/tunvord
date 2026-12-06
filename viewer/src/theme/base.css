@@ -1,0 +1,58 @@
+/* Type, space and the fonts. Colours come from the generated tokens (virtual:tokens.css). */
+@font-face {
+  font-family: "Tunvord Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/tunvord-mono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Tunvord Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/tunvord-mono-500.woff2") format("woff2");
+}
+
+:root {
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-mono: "Tunvord Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-panel: 12px;
+  --quick: 120ms;
+  --standard: 200ms;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/20px var(--font-ui);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --quick: 0ms;
+    --standard: 0ms;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.label {
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+/* Alarm shapes always render in the UI font: the mono font lacks all but one of them. */
+.shape {
+  font-family: var(--font-ui);
+}
