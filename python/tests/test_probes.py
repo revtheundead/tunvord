@@ -132,7 +132,9 @@ def test_every_committed_threshold_is_what_hulder_calibrate_gives(folder: str) -
     theirs = json.loads(out.stdout)["calibration"]
     assert theirs["threshold"] == probe.calibration["threshold"]
     assert theirs["benign_above"] == probe.calibration["benign_above"]
-    ours = calibrate.calibrate(probe, calibrate.read_scores(data / "scores-calibration.jsonl"), probe.calibration["target_fpr"])
+    ours = calibrate.calibrate(
+        probe, calibrate.read_scores(data / "scores-calibration.jsonl"), probe.calibration["target_fpr"]
+    )
     assert ours.calibration == probe.calibration
 
 

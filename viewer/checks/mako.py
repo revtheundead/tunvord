@@ -71,8 +71,10 @@ def main() -> int:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else TABLE
     results, failures = judge(load(path))
     for name, row in results.items():
-        print(f"{name:13} J' span {row['j_span']:5}  smallest J' step {row['j_min_step']:6}  "
-              f"smallest stop dE' {row['min_stop_de']}")
+        print(
+            f"{name:13} J' span {row['j_span']:5}  smallest J' step {row['j_min_step']:6}  "
+            f"smallest stop dE' {row['min_stop_de']}"
+        )
     if failures:
         print("\n".join(["mako fails its bar:", *failures]), file=sys.stderr)
         return 1
