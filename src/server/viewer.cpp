@@ -245,7 +245,8 @@ void Hub::api_client(const std::string& address, const std::string& user_agent) 
 std::size_t Hub::finished_last_minute() const {
     const std::scoped_lock lock(mutex_);
     const std::int64_t since = now_ms() - kMinuteMs;
-    return static_cast<std::size_t>(std::ranges::count_if(finished_, [&](const auto& f) { return f.first >= since; }));
+    return static_cast<std::size_t>(
+        std::ranges::count_if(finished_, [&](const auto& f) { return f.first >= since; }));
 }
 
 Json Hub::last_hour_locked(std::int64_t now) const {
@@ -302,7 +303,8 @@ Json Hub::clients_locked(std::int64_t now) const {
                            {"requests", c.requests}});
         }
     }
-    std::sort(api.begin(), api.end(), [](const Json& a, const Json& b) { return a["last_seen"] > b["last_seen"]; });
+    std::sort(api.begin(), api.end(),
+              [](const Json& a, const Json& b) { return a["last_seen"] > b["last_seen"]; });
     return {{"schema", kViewerSchema}, {"viewers", viewers}, {"api", api}};
 }
 
@@ -411,7 +413,7 @@ std::optional<std::string> Hub::Subscriber::next(std::chrono::milliseconds wait)
         dropped_ = 0;
     }
     if (!queue_.empty()) {
-        out += std::move(queue_.front().text);
+        out += queue_.front().text;
         queue_.pop_front();
     }
     return out;
@@ -492,7 +494,8 @@ struct ObserveListener::Impl {
         }
         const std::string cookies = req.get_header_value("Cookie");
         constexpr std::string_view kName = "tunvord_session=";
-        for (std::size_t at = cookies.find(kName); at != std::string::npos; at = cookies.find(kName, at + 1)) {
+        for (std::size_t at = cookies.find(kName); at != std::string::npos;
+             at = cookies.find(kName, at + 1)) {
             if (at != 0 && cookies[at - 1] != ' ' && cookies[at - 1] != ';') {
                 continue;
             }
@@ -525,7 +528,9 @@ struct ObserveListener::Impl {
                            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
                            "frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
             if (!host_allowed(req.get_header_value("Host"), options.allowed_hosts)) {
-                error(res, 421, "this listener doesn't answer to that Host; start it with --allowed-host to add a name");
+                error(
+                    res, 421,
+                    "this listener doesn't answer to that Host; start it with --allowed-host to add a name");
                 return httplib::Server::HandlerResponse::Handled;
             }
             if (req.path.starts_with("/v1/") && req.path != "/v1/viewer/session" && !authorised(req)) {
@@ -536,11 +541,13 @@ struct ObserveListener::Impl {
         });
         http.set_error_handler([](const httplib::Request& req, httplib::Response& res) {
             if (res.body.empty()) {
-                error(res, res.status, res.status == 404 ? "no such path: " + req.path : "the request failed");
+                error(res, res.status,
+                      res.status == 404 ? "no such path: " + req.path : "the request failed");
             }
         });
 
-        http.Get("/v1/viewer/state", [this](const httplib::Request&, httplib::Response& res) { json(res, hub.state()); });
+        http.Get("/v1/viewer/state",
+                 [this](const httplib::Request&, httplib::Response& res) { json(res, hub.state()); });
         http.Get("/v1/viewer/requests",
                  [this](const httplib::Request&, httplib::Response& res) { json(res, hub.requests()); });
         http.Get("/v1/viewer/clients",
@@ -571,7 +578,8 @@ struct ObserveListener::Impl {
                 sessions.insert(session);
             }
             // Over plain HTTP the cookie can't be Secure; it ends when the engine restarts.
-            res.set_header("Set-Cookie", "tunvord_session=" + session + "; HttpOnly; SameSite=Strict; Path=/");
+            res.set_header("Set-Cookie",
+                           "tunvord_session=" + session + "; HttpOnly; SameSite=Strict; Path=/");
             json(res, {{"session", "started"}});
         });
         http.Get("/v1/viewer/events", [this](const httplib::Request& req, httplib::Response& res) {
@@ -601,8 +609,9 @@ struct ObserveListener::Impl {
             auto serve = [&asset](const httplib::Request&, httplib::Response& res) {
                 const std::string_view p = asset.path;
                 // Built asset names carry their content hash, so they never change.
-                res.set_header("Cache-Control",
-                               p.starts_with("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
+                res.set_header("Cache-Control", p.starts_with("/assets/")
+                                                    ? "public, max-age=31536000, immutable"
+                                                    : "no-cache");
                 res.set_content(reinterpret_cast<const char*>(asset.data), asset.size, asset.type);
             };
             http.Get(path, serve);
@@ -622,7 +631,8 @@ std::expected<int, std::string> ObserveListener::start() {
     auto& d = *impl_;
     auto& o = d.options;
     if (!is_loopback(o.host) && o.token.empty()) {
-        return std::unexpected("listening on " + o.host + " reaches beyond this machine, so it needs a token");
+        return std::unexpected("listening on " + o.host +
+                               " reaches beyond this machine, so it needs a token");
     }
     const std::size_t n = std::max<std::size_t>(o.max_connections, 2);
     d.http.new_task_queue = [n] { return new httplib::ThreadPool(n, n, n); };

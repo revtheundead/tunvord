@@ -130,8 +130,8 @@ std::string load_monitors(const std::string& file, runtime::EngineOptions& eo, s
 }
 
 int serve(std::span<const std::string_view> args) {
-    static const std::vector<std::string> kSwitches = {"--insecure-no-auth", "--help",          "--verify",
-                                                       "--audit-prompts",    "--audit-no-text", "--no-observe"};
+    static const std::vector<std::string> kSwitches = {
+        "--insecure-no-auth", "--help", "--verify", "--audit-prompts", "--audit-no-text", "--no-observe"};
     static const std::vector<std::string> kValued = {"--model",
                                                      "--alias",
                                                      "--host",
@@ -517,7 +517,8 @@ int serve(std::span<const std::string_view> args) {
         const auto& found = sampler->sources();
         log.log(server::LogLevel::info, "system.sources",
                 {{"process", found.process},
-                 {"cpu_temperature", found.thermal_zone.empty() ? server::Json(nullptr) : server::Json(found.thermal_zone)},
+                 {"cpu_temperature",
+                  found.thermal_zone.empty() ? server::Json(nullptr) : server::Json(found.thermal_zone)},
                  {"throttle_count", found.throttle_count}});
         if (!server::is_loopback(oo.host)) {
             oo.token = server::observe_token();
@@ -528,10 +529,11 @@ int serve(std::span<const std::string_view> args) {
             log.log(server::LogLevel::error, "observe.listen_failed", {{"error", observe_port.error()}});
             return 1;
         }
-        const std::string shown = oo.host == "0.0.0.0" || oo.host == "::" ? "<this machine's address>" : oo.host;
-        const std::string url = "http://" + (shown.find(':') != std::string::npos ? "[" + shown + "]" : shown) +
-                                ":" + std::to_string(*observe_port) + "/" +
-                                (oo.token.empty() ? "" : "#token=" + oo.token);
+        const std::string shown =
+            oo.host == "0.0.0.0" || oo.host == "::" ? "<this machine's address>" : oo.host;
+        const std::string url =
+            "http://" + (shown.find(':') != std::string::npos ? "[" + shown + "]" : shown) + ":" +
+            std::to_string(*observe_port) + "/" + (oo.token.empty() ? "" : "#token=" + oo.token);
         log.log(server::LogLevel::info, "observe.listening",
                 {{"host", oo.host}, {"port", *observe_port}, {"token", !oo.token.empty()}, {"url", url}});
     }

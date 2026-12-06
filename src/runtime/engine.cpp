@@ -1,6 +1,7 @@
 #include "tunvord/runtime/engine.hpp"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <utility>
 
@@ -115,9 +116,16 @@ std::expected<std::unique_ptr<Engine>, Error> Engine::open(const std::string& pa
     e->file_ = std::make_unique<gguf::File>(std::move(*file));
     if (auto t = e->file_->get_uint("general.file_type")) {
         // llama.cpp's llama_ftype values for the types this engine reads.
-        static constexpr std::pair<std::uint64_t, const char*> kTypes[] = {
-            {0, "F32"},     {1, "F16"},     {2, "Q4_0"},    {7, "Q8_0"},    {14, "Q4_K_S"},
-            {15, "Q4_K_M"}, {16, "Q5_K_S"}, {17, "Q5_K_M"}, {18, "Q6_K"},   {32, "BF16"}};
+        static constexpr std::array<std::pair<std::uint64_t, const char*>, 10> kTypes{{{0, "F32"},
+                                                                                       {1, "F16"},
+                                                                                       {2, "Q4_0"},
+                                                                                       {7, "Q8_0"},
+                                                                                       {14, "Q4_K_S"},
+                                                                                       {15, "Q4_K_M"},
+                                                                                       {16, "Q5_K_S"},
+                                                                                       {17, "Q5_K_M"},
+                                                                                       {18, "Q6_K"},
+                                                                                       {32, "BF16"}}};
         for (const auto& [value, label] : kTypes) {
             if (value == *t) {
                 e->file_type_ = label;

@@ -254,7 +254,8 @@ void Server::Impl::report_read(const Audited& about, const Verdict& verdict) con
     hub->request_read(about.id, std::move(monitors), verdict.alarm, verdict.blocked);
 }
 
-void Server::Impl::report_finish(const Audited& about, const Verdict& verdict, const runtime::Finish& finish) const {
+void Server::Impl::report_finish(const Audited& about, const Verdict& verdict,
+                                 const runtime::Finish& finish) const {
     if (hub) {
         hub->request_finished(about.id,
                               verdict.blocked ? "blocked" : std::string(runtime::to_string(finish.reason)),
@@ -516,8 +517,8 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
     if (hub) {
         const std::string agent = req.get_header_value("User-Agent");
         hub->api_client(req.remote_addr, agent);
-        hub->request_started({info.id, audited->line.request_id, req.path, common.stream, req.remote_addr, agent,
-                              prompt_text(audited->content), job->prompt_tokens()});
+        hub->request_started({info.id, audited->line.request_id, req.path, common.stream, req.remote_addr,
+                              agent, prompt_text(audited->content), job->prompt_tokens()});
     }
     if (!common.ignored.empty()) {
         res.set_header("x-tunvord-ignored", join(common.ignored));
@@ -794,7 +795,8 @@ void Server::Impl::detokenize(const httplib::Request& req, httplib::Response& re
 
 Server::Server(runtime::Engine& engine, ServerOptions options, Logger& logger, Oversight oversight,
                std::shared_ptr<Hub> hub)
-    : impl_(std::make_unique<Impl>(engine, std::move(options), logger, std::move(oversight), std::move(hub))) {}
+    : impl_(
+          std::make_unique<Impl>(engine, std::move(options), logger, std::move(oversight), std::move(hub))) {}
 
 Server::~Server() {
     if (impl_->http.is_running()) {

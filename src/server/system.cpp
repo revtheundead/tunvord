@@ -117,7 +117,8 @@ ProcessReading read_process(const SystemRoots& roots) {
 ThermalReading read_thermal(const SystemRoots& roots) {
     ThermalReading t;
     std::error_code ec;
-    for (fs::directory_iterator it(roots.sys / "class/thermal", ec), end; !ec && it != end; it.increment(ec)) {
+    for (fs::directory_iterator it(roots.sys / "class/thermal", ec), end; !ec && it != end;
+         it.increment(ec)) {
         const auto name = it->path().filename().string();
         if (!name.starts_with("thermal_zone")) {
             continue;
@@ -134,7 +135,8 @@ ThermalReading read_thermal(const SystemRoots& roots) {
     }
     std::uint64_t total = 0;
     bool any = false;
-    for (fs::directory_iterator it(roots.sys / "devices/system/cpu", ec), end; !ec && it != end; it.increment(ec)) {
+    for (fs::directory_iterator it(roots.sys / "devices/system/cpu", ec), end; !ec && it != end;
+         it.increment(ec)) {
         const auto name = it->path().filename().string();
         if (!name.starts_with("cpu") || name.size() < 4 || name[3] < '0' || name[3] > '9') {
             continue;
@@ -156,8 +158,10 @@ SystemSources find_sources(const SystemRoots& roots) {
     SystemSources s;
     s.process = read_process(roots).cpu_seconds.has_value();
     std::error_code ec;
-    for (fs::directory_iterator it(roots.sys / "class/thermal", ec), end; !ec && it != end; it.increment(ec)) {
-        if (auto type = slurp(it->path() / "type"); type && cpu_zone(*type) && fs::exists(it->path() / "temp")) {
+    for (fs::directory_iterator it(roots.sys / "class/thermal", ec), end; !ec && it != end;
+         it.increment(ec)) {
+        if (auto type = slurp(it->path() / "type");
+            type && cpu_zone(*type) && fs::exists(it->path() / "temp")) {
             s.thermal_zone = type->substr(0, type->find('\n'));
             break;
         }
@@ -234,7 +238,8 @@ Json make_sample(const SampleInput& in) {
     const auto& sb = in.stats_before;
     const auto& sn = in.stats_now;
     s["prefill_tokens_per_s"] = static_cast<double>(sn.prompt_tokens_total - sb.prompt_tokens_total) / dt;
-    s["decode_tokens_per_s"] = static_cast<double>(sn.generated_tokens_total - sb.generated_tokens_total) / dt;
+    s["decode_tokens_per_s"] =
+        static_cast<double>(sn.generated_tokens_total - sb.generated_tokens_total) / dt;
     s["prompt_tokens_total"] = sn.prompt_tokens_total;
     s["generated_tokens_total"] = sn.generated_tokens_total;
     s["streams_active"] = sn.active;

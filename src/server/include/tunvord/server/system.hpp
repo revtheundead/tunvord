@@ -34,7 +34,7 @@ struct ProcessReading {
 };
 
 struct ThermalReading {
-    std::optional<double> celsius;               // the hottest CPU zone
+    std::optional<double> celsius;                 // the hottest CPU zone
     std::optional<std::uint64_t> throttle_events;  // summed over CPUs, since boot
 };
 

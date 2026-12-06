@@ -40,8 +40,8 @@ inline constexpr const char* kViewerSchema = "1.0";
 
 // What a viewer needs to know about the engine, sent in `hello` and /v1/viewer/state.
 struct EngineInfo {
-    std::string version;  // the engine's own version
-    std::string model;    // the model's id in the API
+    std::string version;    // the engine's own version
+    std::string model;      // the model's id in the API
     std::string file_type;  // quantisation, as the file names it
     std::string backend = "cpu";
     std::string isa;
@@ -57,7 +57,7 @@ struct RequestStart {
     std::string request_id;  // the log's x-request-id
     std::string path;
     bool stream = false;
-    std::string client;      // address
+    std::string client;  // address
     std::string user_agent;
     std::string prompt_text;  // the last user message, or the completion prompt
     std::size_t prompt_tokens = 0;
@@ -110,7 +110,8 @@ class Hub {
         std::size_t dropped_ = 0;
         std::uint64_t id_ = 0;
     };
-    [[nodiscard]] std::shared_ptr<Subscriber> subscribe(const std::string& address, const std::string& user_agent);
+    [[nodiscard]] std::shared_ptr<Subscriber> subscribe(const std::string& address,
+                                                        const std::string& user_agent);
     void unsubscribe(const std::shared_ptr<Subscriber>& subscriber);
 
     // The fetch endpoints' bodies.

@@ -172,13 +172,14 @@ TEST(Hub, ClientsListsViewersAndApiClientsByAddressAndAgentOnly) {
 }
 
 TEST(Hub, PromptTextIsTheLastUserMessage) {
-    EXPECT_EQ(sv::prompt_text(Json::array({{{"role", "system"}, {"content", "be nice"}},
-                                           {{"role", "user"}, {"content", "first"}},
-                                           {{"role", "assistant"}, {"content", "ok"}},
-                                           {{"role", "user"},
-                                            {"content", Json::array({{{"type", "text"}, {"text", "sec"}},
-                                                                     {{"type", "text"}, {"text", "ond"}}})}}})),
-              "second");
+    EXPECT_EQ(
+        sv::prompt_text(Json::array({{{"role", "system"}, {"content", "be nice"}},
+                                     {{"role", "user"}, {"content", "first"}},
+                                     {{"role", "assistant"}, {"content", "ok"}},
+                                     {{"role", "user"},
+                                      {"content", Json::array({{{"type", "text"}, {"text", "sec"}},
+                                                               {{"type", "text"}, {"text", "ond"}}})}}})),
+        "second");
     EXPECT_EQ(sv::prompt_text(Json::object()), "");
 }
 
@@ -203,7 +204,8 @@ class FakeRoots : public ::testing::Test {
         put(roots_.proc / "self/stat",
             "42 (tun vord)) S 1 1 1 0 -1 0 500 0 7 0 300 100 0 0 20 0 9 0 100 4096000 50\n");
         put(roots_.proc / "self/status", "Name:\ttunvord\nVmRSS:\t   2048 kB\nCpus_allowed_list:\t0-3,6\n");
-        put(roots_.proc / "self/limits", "Limit Soft Hard Units\nMax open files            1024  4096  files\n");
+        put(roots_.proc / "self/limits",
+            "Limit Soft Hard Units\nMax open files            1024  4096  files\n");
         put(roots_.proc / "self/fd/0", "");
         put(roots_.proc / "self/fd/1", "");
     }
@@ -214,8 +216,7 @@ class FakeRoots : public ::testing::Test {
 TEST_F(FakeRoots, ProcessCountersAreRead) {
     process();
     const auto r = sv::read_process(roots_);
-    ASSERT_TRUE(r.cpu_seconds);
-    EXPECT_DOUBLE_EQ(*r.cpu_seconds, 400.0 / static_cast<double>(sysconf(_SC_CLK_TCK)));
+    EXPECT_DOUBLE_EQ(r.cpu_seconds.value_or(-1), 400.0 / static_cast<double>(sysconf(_SC_CLK_TCK)));
     EXPECT_EQ(r.minor_faults, 500U);
     EXPECT_EQ(r.major_faults, 7U);
     EXPECT_EQ(r.threads, 9U);
@@ -301,7 +302,12 @@ class Listener : public ::testing::Test {
         c.set_read_timeout(5s);
         return c;
     }
-    Hub hub_{[] { sv::EngineInfo i; i.version = "0.3.0"; i.model = "tiny"; return i; }()};
+    Hub hub_{[] {
+        sv::EngineInfo i;
+        i.version = "0.3.0";
+        i.model = "tiny";
+        return i;
+    }()};
     sv::Logger log_{sv::LogLevel::error, sv::LogFormat::json, [](std::string_view) {}};
     std::unique_ptr<sv::ObserveListener> listener_;
     int port_ = 0;
@@ -380,6 +386,77 @@ TEST_F(Listener, TheEventStreamStartsWithHelloAndCarriesRequests) {
     reader.join();
     EXPECT_TRUE(received.starts_with("event: hello\n"));
     EXPECT_TRUE(received.contains("\"phase\":\"started\""));
+}
+
+// Everything at once, as `tunvord serve` runs it: the engine, the sampler's thread, the observe
+// listener and the API server, with a viewer reading while requests run. Under TSan this is the
+// test that covers the threads the viewer API adds.
+TEST(ViewerEndToEnd, AViewerSeesARealRequestAndSystemSamples) {
+    tunvord::runtime::EngineOptions eo;
+    eo.context = 128;
+    auto engine = tunvord::runtime::Engine::open(std::string(TUNVORD_FIXTURES) + "/tiny-qwen3-q8_0.gguf", eo);
+    ASSERT_TRUE(engine) << engine.error().message;
+    sv::EngineInfo info;
+    info.model = (*engine)->name();
+    info.file_type = (*engine)->file_type();
+    auto hub = std::make_shared<Hub>(info);
+    sv::Logger log{sv::LogLevel::error, sv::LogFormat::json, [](std::string_view) {}};
+    sv::SystemSampler sampler(*hub, **engine);
+    sv::ObserveOptions oo;
+    oo.port = 0;
+    sv::ObserveListener listener(*hub, oo, log);
+    auto observe_port = listener.start();
+    ASSERT_TRUE(observe_port) << observe_port.error();
+    sv::ServerOptions so;
+    so.port = 0;
+    sv::Server server(**engine, so, log, {}, hub);
+    auto api_port = server.bind();
+    ASSERT_TRUE(api_port) << api_port.error().message;
+    std::thread serving([&] { (void)server.serve(); });
+
+    std::string received;
+    std::thread reader([&] {
+        httplib::Client c("127.0.0.1", *observe_port);
+        c.set_read_timeout(10s);
+        (void)c.Get("/v1/viewer/events", [&](const char* data, std::size_t n) {
+            received.append(data, n);
+            return !(received.contains("\"phase\":\"finished\"") && received.contains("event: system"));
+        });
+    });
+    for (int i = 0; i < 200 && hub->clients()["viewers"].empty(); ++i) {
+        std::this_thread::sleep_for(10ms);
+    }
+    std::vector<std::thread> clients;
+    clients.reserve(2);
+    for (int k = 0; k < 2; ++k) {
+        clients.emplace_back([&, k] {
+            httplib::Client c("127.0.0.1", *api_port);
+            c.set_read_timeout(20s);
+            const Json body = {{"messages", {{{"role", "user"}, {"content", "hello there"}}}},
+                               {"max_tokens", 6},
+                               {"stream", k == 1}};
+            auto r = c.Post("/v1/chat/completions", {{"User-Agent", "test-client"}}, body.dump(),
+                            "application/json");
+            EXPECT_TRUE(r && r->status == 200);
+        });
+    }
+    for (auto& t : clients) {
+        t.join();
+    }
+    reader.join();
+    server.shutdown();
+    serving.join();
+
+    EXPECT_TRUE(received.starts_with("event: hello\n"));
+    EXPECT_TRUE(received.contains("\"phase\":\"finished\""));
+    EXPECT_TRUE(received.contains("event: system"));
+    const Json requests = hub->requests()["requests"];
+    ASSERT_EQ(requests.size(), 2U);
+    EXPECT_EQ(requests[0]["prompt"], "hello there");
+    EXPECT_EQ(hub->clients()["api"][0]["user_agent"], "test-client");
+    const Json samples = hub->system()["samples"];
+    ASSERT_FALSE(samples.empty());
+    EXPECT_GT(samples.back()["generated_tokens_total"].get<std::uint64_t>(), 0U);
 }
 
 TEST(ListenerOptions, BeyondLocalhostWithoutATokenIsRefused) {
