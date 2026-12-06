@@ -137,3 +137,5 @@ Pinned by commit SHA in `.github/workflows/`.
 | `actions/cache` | v6.1.0 | MIT |
 | `astral-sh/setup-uv` | v10.4.0 | MIT |
 | `pre-commit/pre-commit-hooks` | v6.0.0 | MIT |
+| `actions/upload-artifact` | v7.0.2 | MIT |
+| `actions/download-artifact` | v8.0.2 | MIT |

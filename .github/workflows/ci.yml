@@ -125,6 +125,13 @@ jobs:
         run: npm run build
       - name: Size budget (200 KB gzipped)
         run: npm run check:size
+      # The engine builds below embed these files.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: viewer-dist
+          path: viewer/dist
+          retention-days: 7
+          if-no-files-found: error
       - name: Chromium for axe
         run: npx playwright-core install --with-deps chromium-headless-shell
       - name: Contrast (axe in Chromium, both themes)
@@ -149,7 +156,7 @@ jobs:
         run: uv run --no-sync pytest
 
   build:
-    needs: changes
+    needs: [changes, viewer]
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
@@ -185,7 +192,14 @@ jobs:
         run: |
           python3 scripts/toolchain.py fetch ${{ matrix.tools }}
           rm -f .cache/downloads/LLVM-*
+      # The viewer the engine embeds; configuring fails without it, so no build here ships the stub.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: viewer-dist
+          path: viewer/dist
       - name: Configure, build and test
+        env:
+          TUNVORD_REQUIRE_VIEWER: "ON"
         run: .cache/toolchain/cmake/bin/cmake --workflow --preset ${{ matrix.preset }}
 
   # ThreadSanitizer, on pushes to main and on pull requests that touch threaded code.
@@ -376,7 +390,7 @@ jobs:
 
   ci-summary:
     if: always()
-    needs: [changes, lint, python, build, tsan, pr-slice, fuzz, a53, arm, toolchains]
+    needs: [changes, lint, viewer, python, build, tsan, pr-slice, fuzz, a53, arm, toolchains]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed, or was skipped because its paths didn't change

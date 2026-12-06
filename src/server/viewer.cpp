@@ -222,7 +222,10 @@ void Hub::request_finished(const std::string& id, const std::string& outcome, co
                 static_cast<double>(usage.completion_tokens - 1) * 1000.0 / static_cast<double>(now - first);
         }
     }
-    finished_.emplace_back(now, Json{{"badge", j["badge"]}, {"status", outcome}, {"client", j["client"]}});
+    finished_.emplace_back(
+        now, Json{{"badge", j["badge"]},
+                  {"status", outcome},
+                  {"client", j["client"].get<std::string>() + " " + j["user_agent"].get<std::string>()}});
     while (!finished_.empty() && finished_.front().first < now - kHourMs) {
         finished_.pop_front();
     }

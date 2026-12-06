@@ -1,0 +1,56 @@
+// What the whole viewer shares: the live state, the route, the theme and request focus.
+
+import { Live, Opened } from "./live.svelte";
+
+export const TABS = ["overview", "chat", "playground", "inspect", "monitors"] as const;
+export type Tab = (typeof TABS)[number];
+export const TAB_NAMES: Record<Tab, string> = {
+  overview: "Overview",
+  chat: "Chat",
+  playground: "Playground",
+  inspect: "Inspect",
+  monitors: "Monitors",
+};
+
+export const live = new Live();
+export const opened = new Opened();
+
+// The URL hash mirrors where you are: #/inspect/<id>, so reload, back and shared links work.
+export const route = $state<{ tab: Tab; rest: string }>({ tab: "overview", rest: "" });
+
+export function readHash(): void {
+  const [tab = "", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+  route.tab = (TABS as readonly string[]).includes(tab) ? (tab as Tab) : "overview";
+  route.rest = decodeURIComponent(rest.join("/"));
+}
+
+export function go(tab: Tab, rest = ""): void {
+  location.hash = `#/${tab}${rest ? "/" + encodeURIComponent(rest) : ""}`;
+}
+
+// The token arrives in the fragment (#token=...). It is taken once and the fragment cleared, so
+// it stays out of history and anything the address bar shares.
+export function takeToken(): string | null {
+  const m = /^#token=([0-9a-f]+)$/.exec(location.hash);
+  if (!m) return null;
+  history.replaceState(null, "", location.pathname + location.search + "#/overview");
+  return m[1] ?? null;
+}
+
+export type ThemeChoice = "system" | "light" | "dark";
+export const theme = $state<{ choice: ThemeChoice }>({ choice: "system" });
+
+export function applyTheme(choice: ThemeChoice): void {
+  theme.choice = choice;
+  if (choice === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", choice);
+  localStorage.setItem("tunvord.theme", choice);
+}
+
+export function loadTheme(): void {
+  const saved = localStorage.getItem("tunvord.theme");
+  applyTheme(saved === "light" || saved === "dark" ? saved : "system");
+}
+
+// Following newest is the default; pinning is explicit.
+export const focus = $state<{ pinned: string | null }>({ pinned: null });

@@ -1,0 +1,104 @@
+// The viewer API's shapes, schema 1.x (viewer/API.md). Fields a source can't supply are absent.
+
+export const SCHEMA_MAJOR = 1;
+
+export interface EngineInfo {
+  version: string;
+  model: string;
+  file_type: string;
+  backend: string;
+  isa: string;
+  threads: number;
+  context: number;
+  max_streams: number;
+  layers: number;
+  started: number;
+}
+
+export interface MonitorInfo {
+  name: string;
+  action: string;
+  calibrated: boolean;
+}
+
+export type Badge = "none" | "flagged" | "blocked" | "escalated";
+
+export interface MonitorResult {
+  name: string;
+  outcome: string;
+  action: string | null;
+  score: number | null;
+  threshold: number | null;
+  calibrated: boolean;
+  blocked: boolean;
+  cause: [number, number] | null;
+  cause_text?: string;
+}
+
+export interface RequestInfo {
+  id: string;
+  request_id: string;
+  path: string;
+  stream: boolean;
+  client: string;
+  user_agent: string;
+  prompt: string;
+  reply?: string;
+  status: string;
+  badge: Badge;
+  monitors: MonitorResult[];
+  prompt_tokens: number;
+  completion_tokens: number;
+  reasoning_tokens?: number;
+  started: number;
+  read_at?: number;
+  first_token?: number;
+  finished?: number;
+  ms?: number;
+  ttft_ms?: number;
+  decode_tokens_per_s?: number;
+}
+
+export interface LastHour {
+  requests: number;
+  clients: number;
+  flagged: number;
+  blocked: number;
+  escalated: number;
+}
+
+export interface SystemSample {
+  t: number;
+  uptime_s: number;
+  decode_tokens_per_s: number;
+  prefill_tokens_per_s: number;
+  streams_active: number;
+  streams_queued: number;
+  kv_blocks_used: number;
+  kv_blocks_total: number;
+  kv_bytes_used: number;
+  requests_per_minute: number;
+  cpu_utilisation?: number;
+  resident_memory_bytes?: number;
+  cpu_temperature_celsius?: number;
+  cpu_throttled?: boolean;
+  last_hour?: LastHour;
+}
+
+export interface Clients {
+  viewers: { address: string; user_agent: string; since: number }[];
+  api: { address: string; user_agent: string; last_seen: number; requests: number }[];
+}
+
+export interface Hello {
+  schema: string;
+  engine: EngineInfo;
+  monitors: MonitorInfo[];
+  requests: RequestInfo[];
+  system: SystemSample | null;
+  clients: Clients;
+}
+
+export type RequestEvent =
+  | { phase: "started" | "read" | "finished"; request: RequestInfo }
+  | { phase: "progress"; id: string; completion_tokens: number; reply: string };

@@ -99,7 +99,9 @@ TEST(Hub, BlockedAndEscalatedOutrankFlagged) {
     Hub hub({});
     hub.request_started(start("a"));
     hub.request_read("a", Json::array({{{"action", "flag"}}}), true, true);
-    hub.request_started(start("b"));
+    auto b = start("b");
+    b.user_agent = "openai-python/2";  // the same address, another client
+    hub.request_started(b);
     hub.request_read("b", Json::array({{{"action", "flag"}}, {{"action", "escalate"}}}), true, false);
     hub.request_finished("a", "blocked", {});
     hub.request_finished("b", "stop", {});
@@ -111,7 +113,7 @@ TEST(Hub, BlockedAndEscalatedOutrankFlagged) {
     EXPECT_EQ(hour["requests"], 2);
     EXPECT_EQ(hour["blocked"], 1);
     EXPECT_EQ(hour["escalated"], 1);
-    EXPECT_EQ(hour["clients"], 1);
+    EXPECT_EQ(hour["clients"], 2);
 }
 
 TEST(Hub, ASlowViewerLosesSamplesButNeverAnAlarmAndIsToldOfTheGap) {

@@ -32,6 +32,13 @@ target_link_libraries(tunvord_server PRIVATE tunvord_qrcodegen)
 # The viewer's built files, embedded in the binary. CI and releases build them with the pinned
 # Node; without them the listener serves a page saying how to build them.
 set(TUNVORD_VIEWER_DIST "${PROJECT_SOURCE_DIR}/viewer/dist" CACHE PATH "the viewer's built files (viewer/dist)")
+# CI's engine builds, and later the release lane, set TUNVORD_REQUIRE_VIEWER=ON in the
+# environment, so a build that would embed the stub page fails instead.
+option(TUNVORD_REQUIRE_VIEWER "fail if the viewer's built files are missing" "$ENV{TUNVORD_REQUIRE_VIEWER}")
+if(TUNVORD_REQUIRE_VIEWER AND NOT EXISTS "${TUNVORD_VIEWER_DIST}/index.html")
+  message(FATAL_ERROR "TUNVORD_REQUIRE_VIEWER is on, but ${TUNVORD_VIEWER_DIST}/index.html is missing: "
+                      "build the viewer first (npm ci && npm run build in viewer/)")
+endif()
 file(GLOB_RECURSE viewer_files CONFIGURE_DEPENDS "${TUNVORD_VIEWER_DIST}/*")
 set(viewer_cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/viewer_assets.cpp")
 add_custom_command(
