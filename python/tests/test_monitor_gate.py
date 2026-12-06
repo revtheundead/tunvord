@@ -227,7 +227,11 @@ def test_hulder_itself_passes_equal_scores_and_fails_a_broken_scorer(tmp_path: P
         files = (tmp_path / f"{n}.jsonl" for n in ("ref", name, "rerun"))
         return monitor.hulder_check(*files, 0.5, 0.01)
 
-    assert ask("same")[0] == 0
+    code, details, text = ask("same")
+    assert code == 0, text
+    # Hulder treats engine_version as a change under test by itself; the gate no longer declares it.
+    assert "engine_version" not in monitor.UNDER_TEST
+    assert not any("engine_version" in w for w in details["report"]["warnings"])
     code, details, text = ask("broken")
     assert code == 11, text
     assert not any("declared change under test" in w for w in details["report"]["warnings"])

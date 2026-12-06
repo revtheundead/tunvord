@@ -47,9 +47,9 @@ PASS, FAIL, REVIEW = 0, 1, 12
 HULDER_STALE, HULDER_DEGRADED = 10, 11
 LABEL = "gate-reviewed"
 REASON = re.compile(r"^Gate review:[ \t]*(\S.*)$", re.MULTILINE)
-# Metadata that may differ between two score files, beyond what Hulder already allows. Any other
-# difference fails the gate.
-UNDER_TEST = ("engine_version", "threads", "isa")
+# Metadata that may differ between two score files, beyond what Hulder already allows (it allows
+# engine_version itself). Any other difference fails the gate.
+UNDER_TEST = ("threads", "isa")
 
 
 class GateError(Exception):

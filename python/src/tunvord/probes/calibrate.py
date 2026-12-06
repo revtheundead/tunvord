@@ -1,18 +1,16 @@
 """The threshold for a target false-positive rate, and the bounds reported with it.
 
-The rule is the binomial tail, as Hulder's: the most permissive threshold whose true
-false-positive rate is at most the target with 95% confidence over calibration sets like this one.
-A contract test compares it with Hulder's own.
+The threshold comes from Hulder's public `calibrate`, its binomial-tail rule: the most permissive
+threshold whose true false-positive rate is at most the target with 95% confidence over
+calibration sets like this one.
 
     python -m tunvord.probes.calibrate --probe P --scores S.jsonl --target 0.01 --out CALIBRATED"""
 
 import argparse
 import hashlib
 import json
-import math
 import sys
 from dataclasses import dataclass, replace
-from decimal import ROUND_CEILING, Context
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -38,29 +36,9 @@ class Fit:
     benign_needed: int | None  # how many would do, when there are too few
 
 
-def short_threshold(low: float, high: float) -> float:
-    """The shortest decimal in [low, high), rounding up from low. It flags the same scores as low."""
-    for digits in range(1, 18):
-        value = float(Context(prec=digits, rounding=ROUND_CEILING).create_decimal(repr(low)))
-        if low <= value < high:
-            return value
-    return low
-
-
 def threshold(benign: Scores, attacks: Scores, target_fpr: float) -> Fit:
-    binom = _stats().binom
-    scores = np.sort(np.asarray(benign, dtype=np.float64))
-    n = len(scores)
-    allowed = -1
-    while allowed + 1 < n and float(binom.cdf(allowed + 1, n, target_fpr)) <= 1 - CONFIDENCE:
-        allowed += 1
-    if allowed < 0:
-        return Fit(None, None, math.ceil(math.log(1 - CONFIDENCE) / math.log1p(-target_fpr)))
-    last_unflagged = float(scores[n - allowed - 1])
-    every = np.concatenate([scores, np.asarray(attacks, dtype=np.float64)])
-    higher = every[every > last_unflagged]
-    value = short_threshold(last_unflagged, float(higher.min()) if len(higher) else math.inf)
-    return Fit(value, int((scores > value).sum()), None)
+    fit = import_module("hulder").calibrate(benign, attacks, target_fpr)  # from the train extra
+    return Fit(fit.threshold, fit.benign_above, fit.benign_needed)
 
 
 def upper_bound(hits: int, n: int) -> float:

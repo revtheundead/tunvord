@@ -1,6 +1,8 @@
 """Probe data, training, calibration and files."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +11,8 @@ import pytest
 from tunvord.probes import calibrate, data, evaluate, fresh, indirect, pairs, train
 from tunvord.probes.data import Example
 from tunvord.probes.probefile import Probe
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def example(i: int, text: str, label: int = 0, source: str = "slabs", **kwargs: str) -> Example:
@@ -115,21 +119,21 @@ def test_the_probe_file_round_trips_and_names_its_scorer(tmp_path: Path) -> None
     assert other.scorer_sha256 != probe.scorer_sha256
 
 
-@pytest.mark.parametrize("seed", range(20))
-def test_the_threshold_rule_is_hulders(seed: int) -> None:
-    from hulder.gate.recalibrate import binomial_tail_threshold
-
-    rng = np.random.default_rng(seed)
-    benign = np.round(rng.normal(size=int(rng.integers(50, 1500))), int(rng.integers(1, 8)))
-    attacks = rng.normal(2, 1, size=int(rng.integers(1, 300)))
-    target = float(rng.choice([0.01, 0.02, 0.05]))
-    ours = calibrate.threshold(benign, attacks, target)
-    theirs = binomial_tail_threshold(benign, target, attack_scores=attacks)
-    assert (ours.threshold, ours.benign_above, ours.benign_needed) == (
-        theirs.threshold,
-        theirs.benign_above,
-        theirs.benign_needed,
-    )
+@pytest.mark.parametrize("folder", ["probe-m2", "probe-m2b"])
+def test_every_committed_threshold_is_what_hulder_calibrate_gives(folder: str) -> None:
+    """The committed probes were calibrated before Hulder's own calibrate shipped. Its CLI, on the
+    same committed scores, must give the same threshold, so switching to it moved nothing."""
+    data = ROOT / "results" / "data" / folder
+    probe = Probe.load(data / "prompt-attack-calibrated.probe.safetensors")
+    assert probe.calibration is not None
+    command = [sys.executable, "-c", "import sys; from hulder.cli import main; sys.exit(main())", "calibrate"]
+    command += [str(data / "scores-calibration.jsonl"), "--target-fpr", repr(probe.calibration["target_fpr"])]
+    out = subprocess.run([*command, "--json"], capture_output=True, text=True, check=True)
+    theirs = json.loads(out.stdout)["calibration"]
+    assert theirs["threshold"] == probe.calibration["threshold"]
+    assert theirs["benign_above"] == probe.calibration["benign_above"]
+    ours = calibrate.calibrate(probe, calibrate.read_scores(data / "scores-calibration.jsonl"), probe.calibration["target_fpr"])
+    assert ours.calibration == probe.calibration
 
 
 def test_bounds_are_one_sided_clopper_pearson() -> None:

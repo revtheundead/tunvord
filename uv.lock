@@ -742,15 +742,15 @@ wheels = [
 
 [[package]]
 name = "hulder"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/eb/68/786e4e70ab01f26fed42d34bd5e396a078179dba454b307de1341406218a/hulder-0.4.0.tar.gz", hash = "sha256:0c23e25762f0deb3b95c1e999e3f464bd068884c089ce507807e5881b9803cbe", size = 3165829, upload-time = "2026-11-12T01:41:58.311Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/e4/9ab13e346ca0a0faa4efa1cd59fb530beaeeb3e7fde7d63426cb5d3fc8e4/hulder-0.5.0.tar.gz", hash = "sha256:d53bbae40642dd114bceea39748b8cb5edb095025a5aef6fcdca24ac863b62d5", size = 3166729, upload-time = "2026-12-04T18:52:52.712Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6a/19/be081588a3a3085982b0e187d4c063cf84e768e4a8484f04098d22fab199/hulder-0.4.0-py3-none-any.whl", hash = "sha256:dd986f9d912d30167775a53e1bc2c05ec23afca0a9eff52ff8d67a854d250763", size = 3173648, upload-time = "2026-11-12T01:41:56.328Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/b1/3f127ccf8f3bcba4fb041d6a56543b6a88bcbc8695140fea640b0b60bed7/hulder-0.5.0-py3-none-any.whl", hash = "sha256:e99d21ee2ed363b1ce80fb81f90f72eb49f937c0ea1bbab0a10a629d927b9367", size = 3174622, upload-time = "2026-12-04T18:52:51.117Z" },
 ]
 
 [[package]]
@@ -2182,6 +2182,7 @@ reference = [
     { name = "transformers" },
 ]
 train = [
+    { name = "hulder" },
     { name = "pyarrow" },
     { name = "scipy" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
@@ -2204,6 +2205,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "huggingface-hub", marker = "extra == 'reference'", specifier = "==2.5.0" },
+    { name = "hulder", marker = "extra == 'train'", specifier = "==0.5.0" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pyarrow", marker = "extra == 'train'", specifier = "==26.0.1" },
     { name = "safetensors", specifier = ">=0.8.0" },
@@ -2220,7 +2222,7 @@ dev = [
     { name = "clang-format", specifier = "==22.1.8" },
     { name = "clang-tidy", specifier = "==22.1.8" },
     { name = "gguf", specifier = "==0.19.0" },
-    { name = "hulder", specifier = "==0.4.0" },
+    { name = "hulder", specifier = "==0.5.0" },
     { name = "modal", specifier = "==1.7.0" },
     { name = "pre-commit", specifier = "==4.7.0" },
     { name = "pyright", extras = ["nodejs"], specifier = "==1.1.414" },
