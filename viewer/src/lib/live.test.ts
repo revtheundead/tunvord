@@ -22,7 +22,7 @@ function request(id: string, extra: Partial<RequestInfo> = {}): RequestInfo {
 }
 
 const hello: Hello = {
-  schema: "1.2",
+  schema: "1.3",
   engine: {
     version: "0.3.0",
     model: "m",

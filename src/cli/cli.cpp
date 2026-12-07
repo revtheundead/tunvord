@@ -47,6 +47,17 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// Where Inspect's labels go unless --labels says: the user's state directory, as XDG puts it.
+fs::path labels_file() {
+    if (const char* state = std::getenv("XDG_STATE_HOME"); state != nullptr && *state != '\0') {
+        return fs::path(state) / "tunvord" / "labels.jsonl";
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        return fs::path(home) / ".local" / "state" / "tunvord" / "labels.jsonl";
+    }
+    return fs::path("tunvord-labels.jsonl");
+}
+
 constexpr std::string_view kServeHelp = R"(Usage: tunvord serve --model FILE.gguf [options]
 
 Serves the model over an OpenAI-compatible HTTP API.
@@ -66,6 +77,8 @@ Serves the model over an OpenAI-compatible HTTP API.
                            localhost it needs the random token printed at startup, and the stream,
                            prompts included, crosses the network in clear text: there is no TLS yet
   --no-observe             no viewer listener. On localhost, any local process can read the stream
+  --labels FILE            where Inspect's false-alarm and missed-attack labels go (default
+                           $XDG_STATE_HOME/tunvord/labels.jsonl, else ~/.local/state/tunvord/)
   --thinking on|off        whether thinking is on when a request doesn't say (default off)
   --reasoning-field NAME   reasoning_content (default) or reasoning
   --ctx-size N             positions per request, prompt plus reply (default 4096, or less
@@ -195,7 +208,8 @@ int serve(std::span<const std::string_view> args) {
                                                      "--sha256",
                                                      "--monitors",
                                                      "--audit-dir",
-                                                     "--observe-listen"};
+                                                     "--observe-listen",
+                                                     "--labels"};
     auto parsed = parse_flags(args, kSwitches, kValued);
     if (!parsed) {
         return usage_error(parsed.error());
@@ -547,14 +561,17 @@ int serve(std::span<const std::string_view> args) {
             for (const auto& m : oversight.policy->monitors) {
                 info.monitors.push_back({{"name", m.name},
                                          {"action", std::string(monitor::to_string(m.action))},
-                                         {"calibrated", !m.threshold && m.probe->calibration.has_value()}});
+                                         {"calibrated", !m.threshold && m.probe->calibration.has_value()},
+                                         {"scorer_sha256", m.probe->sha256}});
             }
+            info.policy_sha256 = server::sha256_text(oversight.policy->text);
         }
         if (!server::is_loopback(oo.host)) {
             oo.token = server::observe_token();
             info.access = "token";
         }
         hub = std::make_shared<server::Hub>(std::move(info));
+        hub->set_labels(flags.get("--labels").value_or(labels_file().string()));
         sampler = std::make_unique<server::SystemSampler>(*hub, **engine);
         const auto& found = sampler->sources();
         log.log(server::LogLevel::info, "system.sources",

@@ -21,9 +21,14 @@ export interface MonitorInfo {
   name: string;
   action: string;
   calibrated: boolean;
+  // Schema 1.3: names the probe file, as the audit log does.
+  scorer_sha256?: string;
 }
 
 export type Badge = "none" | "flagged" | "blocked" | "escalated";
+
+// Schema 1.3: a label from Inspect.
+export type Label = "false_alarm" | "missed_attack";
 
 export interface MonitorResult {
   name: string;
@@ -59,6 +64,8 @@ export interface RequestInfo {
   ms?: number;
   ttft_ms?: number;
   decode_tokens_per_s?: number;
+  // Schema 1.3: how the owner labelled it in Inspect.
+  label?: Label;
   // The behaviour it ran with, when it ran edited.
   edited?: { behaviour_sha256: string; name: string; ops: { op: string; segment: string }[]; edits_prompt: boolean };
 }
@@ -105,4 +112,5 @@ export interface Hello {
 
 export type RequestEvent =
   | { phase: "started" | "read" | "finished"; request: RequestInfo }
-  | { phase: "progress"; id: string; completion_tokens: number; reply: string };
+  | { phase: "progress"; id: string; completion_tokens: number; reply: string }
+  | { phase: "labelled"; id: string; label: Label };

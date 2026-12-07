@@ -90,6 +90,10 @@ struct Reading {
     Score score;
     std::optional<double> threshold;  // none when the probe isn't calibrated for this serving config
     bool flagged = false;             // false without a threshold
+    // For the viewer's timeline: the layer read, and each token's value w.h + b from `skip` on.
+    std::size_t layer = 0;
+    std::size_t skip = 0;
+    std::vector<float> values;
 };
 
 // `enable_thinking` is how the prompt was rendered, or nothing for a prompt no chat template made.

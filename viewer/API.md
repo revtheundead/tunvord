@@ -4,7 +4,7 @@ What the engine is doing, for the web viewer and for any other client: a script,
 
 `tunvord serve` starts it on a second listener, `127.0.0.1:8081` by default, next to the OpenAI-compatible API on 8080. The same listener serves the viewer's page at `/`.
 
-Schema version **1.2**. Every response and the stream's `hello` event carry `"schema": "1.2"`. Minor versions only add optional fields; 1.1 added `engine.access`, 1.2 added a request's `edited`. A client should refuse a newer major version with a clear message.
+Schema version **1.3**. Every response and the stream's `hello` event carry `"schema": "1.3"`. Minor versions only add optional fields and endpoints; 1.1 added `engine.access`, 1.2 added a request's `edited`, 1.3 added request tokens, labels and each monitor's `scorer_sha256`. A client should refuse a newer major version with a clear message.
 
 ## Access
 
@@ -36,6 +36,7 @@ Schema version **1.2**. Every response and the stream's `hello` event carry `"sc
 | `read` | `request`, with `monitors` and `badge`: sent once the prompt is in and every monitor has decided, before any reply is sent |
 | `progress` | `id`, `completion_tokens`, `reply` (the text so far): at most four a second per request |
 | `finished` | `request`, whole |
+| `labelled` | `id` and `label`: the owner labelled the request in Inspect |
 
 A request:
 
@@ -53,6 +54,7 @@ A request:
 | `prompt_tokens`, `completion_tokens`, `reasoning_tokens` | counts |
 | `started`, `read_at`, `first_token`, `finished` | times, in milliseconds since 1970 |
 | `ms`, `ttft_ms`, `decode_tokens_per_s` | the request's time, time to first token, and decode speed after the first token |
+| `label` | absent, or `false_alarm` or `missed_attack` once labelled |
 | `edited` | `null`, or the behaviour that ran on the request: `behaviour_sha256`, `name`, `ops` (each `op` and `segment`) and `edits_prompt` |
 
 ### `system`
@@ -80,9 +82,11 @@ Read from `/proc`, `/sys` and the engine once a second; the last 15 minutes are 
 
 | Endpoint | Returns |
 |---|---|
-| `GET /v1/viewer/state` | `engine`: `version`, `model`, `file_type` (quantisation), `backend`, `isa`, `threads`, `context`, `max_streams`, `layers`, `access` (`local` on loopback, `token` when other devices can connect), `started`; and `monitors`: `name`, `action`, `calibrated` |
+| `GET /v1/viewer/state` | `engine`: `version`, `model`, `file_type` (quantisation), `backend`, `isa`, `threads`, `context`, `max_streams`, `layers`, `access` (`local` on loopback, `token` when other devices can connect), `started`; and `monitors`: `name`, `action`, `calibrated`, `scorer_sha256` |
 | `GET /v1/viewer/requests` | the 200 newest `requests`, newest first |
 | `GET /v1/viewer/system?since=T` | `samples` after time `T` (ms since 1970), oldest first; all 900 without `since` |
+| `GET /v1/viewer/requests/<id>/tokens` | the request's tokens, for the newest 32 requests: `tokens` (each `text` and `segment`, `prompt`, `thinking` or `answer`; a generated token also has `logprob` and `top`, its 5 likeliest alternatives as `[text, logprob]`), `prompt_tokens`, `layers`, `complete`, and per position `residual_norm` and `update_norm` (one number per layer: the residual stream's L2 norm after the layer, and the norm of what the layer added; layer 0's update is `null`, since the embedding isn't read; the last generated token has no row, since it is never fed back). `monitors`: each prompt monitor's `name`, `layer`, `skip`, `values` (each token's `w·h + b` from position `skip` on), `threshold`, `score` and `cause` (`[begin, end)`). Numbers have four significant digits. 404 once the request's tokens aren't kept |
+| `POST /v1/viewer/labels` | `{"id": "...", "label": "false_alarm" or "missed_attack", "keep_text": false}` appends a line to the engine's labels file (`--labels`): the request's ids, the label, the time, its badge, the model, `policy_sha256`, and each monitor's outcome, score, threshold and `scorer_sha256`; with `keep_text`, the last user message too. Returns that line |
 | `GET /v1/viewer/clients` | `viewers` (connected now: `address`, `user_agent`, `since`) and `api` (seen in the last hour: `address`, `user_agent`, `last_seen`, `requests`). Addresses and user agents only, never prompts |
 | `POST /v1/viewer/session` | `{"token": "..."}` for a session cookie, beyond localhost |
 

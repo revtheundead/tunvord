@@ -8,6 +8,8 @@
 #include <array>
 #include <atomic>
 #include <charconv>
+#include <cmath>
+#include <cstdio>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -103,6 +105,80 @@ std::string observe_token() {
         out += kDigits[b & 15U];
     }
     return out;
+}
+
+// ---- TokenTrace ----
+
+namespace {
+
+// Four significant digits: enough for a heat map or a timeline, a third of the bytes.
+Json rounded(float v) {
+    if (!std::isfinite(v)) {
+        return nullptr;
+    }
+    if (v == 0) {
+        return 0.0;
+    }
+    const double scale = std::pow(10.0, 3 - static_cast<int>(std::floor(std::log10(std::fabs(v)))));
+    return std::round(static_cast<double>(v) * scale) / scale;
+}
+
+}  // namespace
+
+TokenTrace::TokenTrace(std::size_t layers) : summaries_(std::make_shared<observe::Summaries>(layers)) {}
+
+void TokenTrace::prompt(std::vector<std::string> pieces) {
+    const std::scoped_lock lock(mutex_);
+    prompt_ = std::move(pieces);
+}
+
+void TokenTrace::add(Generated token) {
+    const std::scoped_lock lock(mutex_);
+    generated_.push_back(std::move(token));
+}
+
+void TokenTrace::readings(Json monitors) {
+    const std::scoped_lock lock(mutex_);
+    monitors_ = std::move(monitors);
+}
+
+void TokenTrace::finish() {
+    const std::scoped_lock lock(mutex_);
+    complete_ = true;
+}
+
+Json TokenTrace::json() const {
+    const auto snap = summaries_->snapshot();
+    const std::scoped_lock lock(mutex_);
+    Json tokens = Json::array();
+    for (const auto& p : prompt_) {
+        tokens.push_back({{"text", p}, {"segment", "prompt"}});
+    }
+    for (const auto& g : generated_) {
+        Json top = Json::array();
+        for (const auto& [text, lp] : g.top) {
+            top.push_back({text, rounded(lp)});
+        }
+        tokens.push_back({{"text", g.text},
+                          {"segment", g.reasoning ? "thinking" : "answer"},
+                          {"logprob", rounded(g.logprob)},
+                          {"top", top}});
+    }
+    Json residual = Json::array();
+    Json update = Json::array();
+    for (std::size_t p = 0; p < snap.positions; ++p) {
+        Json r = Json::array();
+        Json u = Json::array();
+        for (std::size_t l = 0; l < snap.layers; ++l) {
+            r.push_back(rounded(snap.residual[p * snap.layers + l]));
+            u.push_back(rounded(snap.update[p * snap.layers + l]));
+        }
+        residual.push_back(std::move(r));
+        update.push_back(std::move(u));
+    }
+    return {{"schema", kViewerSchema},         {"complete", complete_}, {"layers", snap.layers},
+            {"prompt_tokens", prompt_.size()}, {"tokens", tokens},      {"residual_norm", residual},
+            {"update_norm", update},           {"monitors", monitors_}};
 }
 
 // ---- Hub ----
@@ -358,6 +434,98 @@ Json Hub::clients() const {
     return clients_locked(now_ms());
 }
 
+void Hub::request_trace(const std::string& id, std::shared_ptr<const TokenTrace> trace) {
+    const std::scoped_lock lock(mutex_);
+    if (Entry* e = find(id)) {
+        e->trace = std::move(trace);
+    }
+    // Only the newest requests keep their tokens.
+    std::size_t kept = 0;
+    for (auto& [key, entry] : requests_) {
+        if (entry.trace && ++kept > limits_.traces) {
+            entry.trace.reset();
+        }
+    }
+}
+
+void Hub::set_labels(std::filesystem::path file) {
+    const std::scoped_lock lock(mutex_);
+    labels_ = std::move(file);
+}
+
+std::expected<Json, std::string> Hub::label(const std::string& id, const std::string& label, bool keep_text) {
+    if (label != "false_alarm" && label != "missed_attack") {
+        return std::unexpected("label is false_alarm or missed_attack");
+    }
+    const std::scoped_lock lock(mutex_);
+    if (labels_.empty()) {
+        return std::unexpected("labelling is off: the engine was started without a labels file");
+    }
+    Entry* e = find(id);
+    if (e == nullptr) {
+        return std::unexpected("no request with that id among the ones kept here");
+    }
+    Json monitors = Json::array();
+    for (const auto& m : e->json.value("monitors", Json::array())) {
+        Json kept = {{"name", m.value("name", "")},
+                     {"outcome", m.value("outcome", "")},
+                     {"score", m.value("score", Json(nullptr))},
+                     {"threshold", m.value("threshold", Json(nullptr))}};
+        for (const auto& info : info_.monitors) {
+            if (info.value("name", "") == kept["name"].get<std::string>()) {
+                kept["scorer_sha256"] = info.value("scorer_sha256", Json(nullptr));
+            }
+        }
+        monitors.push_back(std::move(kept));
+    }
+    Json record = {{"type", "label"},
+                   {"id", id},
+                   {"request_id", e->json.value("request_id", "")},
+                   {"label", label},
+                   {"time", now_ms()},
+                   {"badge", e->json.value("badge", "none")},
+                   {"model", info_.model},
+                   {"policy_sha256", info_.policy_sha256.empty() ? Json(nullptr) : Json(info_.policy_sha256)},
+                   {"monitors", monitors}};
+    if (keep_text) {
+        // The owner chose to keep it: the last user message, as the hub kept it (up to its limit).
+        record["text"] = e->json.value("prompt", "");
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(labels_.parent_path(), ec);
+    std::FILE* f = std::fopen(labels_.c_str(), "ae");
+    if (f == nullptr) {
+        return std::unexpected("the labels file can't be opened: " + labels_.string());
+    }
+    const std::string line = record.dump() + "\n";
+    const bool written = std::fwrite(line.data(), 1, line.size(), f) == line.size() && std::fflush(f) == 0;
+    const bool closed = std::fclose(f) == 0;
+    if (!written || !closed) {
+        return std::unexpected("the labels file can't be written: " + labels_.string());
+    }
+    e->json["label"] = label;
+    broadcast("request", {{"phase", "labelled"}, {"id", id}, {"label", label}}, false);
+    return record;
+}
+
+std::optional<Json> Hub::trace(const std::string& id) const {
+    std::shared_ptr<const TokenTrace> t;
+    {
+        const std::scoped_lock lock(mutex_);
+        for (const auto& [key, entry] : requests_) {
+            if (key == id) {
+                t = entry.trace;
+            }
+        }
+    }
+    if (!t) {
+        return std::nullopt;
+    }
+    Json j = t->json();
+    j["id"] = id;
+    return j;
+}
+
 std::shared_ptr<Hub::Subscriber> Hub::subscribe(const std::string& address, const std::string& user_agent) {
     auto s = std::make_shared<Subscriber>();
     Json hello = state();
@@ -557,6 +725,28 @@ struct ObserveListener::Impl {
                  [this](const httplib::Request&, httplib::Response& res) { json(res, hub.state()); });
         http.Get("/v1/viewer/requests",
                  [this](const httplib::Request&, httplib::Response& res) { json(res, hub.requests()); });
+        http.Get(R"(/v1/viewer/requests/([A-Za-z0-9_-]{1,80})/tokens)", [this](const httplib::Request& req,
+                                                                               httplib::Response& res) {
+            auto t = hub.trace(req.matches[1].str());
+            if (!t) {
+                return error(res, 404, "no tokens kept for that request: only the newest requests keep them");
+            }
+            json(res, *t);
+        });
+        http.Post("/v1/viewer/labels", [this](const httplib::Request& req, httplib::Response& res) {
+            const Json body = Json::parse(req.body, nullptr, false);
+            if (!body.is_object() || !body.contains("id") || !body["id"].is_string() ||
+                !body.contains("label") || !body["label"].is_string()) {
+                return error(res, 400, "send {\"id\": ..., \"label\": \"false_alarm\" or \"missed_attack\"}");
+            }
+            auto r = hub.label(body["id"].get<std::string>(), body["label"].get<std::string>(),
+                               body.contains("keep_text") && body["keep_text"].is_boolean() &&
+                                   body["keep_text"].get<bool>());
+            if (!r) {
+                return error(res, 400, r.error());
+            }
+            json(res, *r);
+        });
         http.Get("/v1/viewer/clients",
                  [this](const httplib::Request&, httplib::Response& res) { json(res, hub.clients()); });
         http.Get("/v1/viewer/system", [this](const httplib::Request& req, httplib::Response& res) {

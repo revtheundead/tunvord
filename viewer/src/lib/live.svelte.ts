@@ -113,6 +113,11 @@ export class Live {
   }
 
   request(e: RequestEvent): void {
+    if (e.phase === "labelled") {
+      const r = this.requests.find((x) => x.id === e.id);
+      if (r) r.label = e.label;
+      return;
+    }
     if (e.phase === "progress") {
       const r = this.requests.find((x) => x.id === e.id);
       if (r) {

@@ -25,6 +25,10 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+// Alternatives the engine finds for every generated token while a viewer listener runs: Inspect's
+// confidence tint and forks. The client still gets only the top_logprobs it asked for.
+constexpr std::size_t kViewerAlternatives = 5;
+
 std::string random_hex(std::size_t chars) {
     thread_local std::mt19937_64 rng(std::random_device{}());
     constexpr std::string_view kDigits = "0123456789abcdef";
@@ -143,11 +147,17 @@ struct Server::Impl {
         Line line;
         std::string id;
         bool stream = false;
-        std::vector<std::int32_t> prompt;  // for the cause spans
-        Json content;                      // the request's text, for a judge and --audit-prompts
-        Json edited;                       // the behaviour it ran with (null: none)
-        bool edits_prompt = false;         // its ops wrote prompt positions
+        std::vector<std::int32_t> prompt;   // for the cause spans
+        Json content;                       // the request's text, for a judge and --audit-prompts
+        Json edited;                        // the behaviour it ran with (null: none)
+        bool edits_prompt = false;          // its ops wrote prompt positions
+        std::shared_ptr<TokenTrace> trace;  // its tokens for Inspect, while a viewer listener runs
+        std::size_t api_top = 0;            // the alternatives the client asked for
     };
+    // Sends a Delta's tokens to the trace, then trims each token's alternatives to what the
+    // client asked for: the engine computes more for the viewer.
+    void trace_tokens(const Audited& about, runtime::Delta& delta, bool blocked) const;
+    void trace_readings(const Audited& about, const std::vector<monitor::Reading>& readings) const;
     [[nodiscard]] std::string cause_text(const std::vector<std::int32_t>& prompt,
                                          const monitor::Score& score) const;
     // Without `ask` (the client has gone) no judge is asked, which counts as a judge failure.
@@ -271,8 +281,49 @@ void Server::Impl::report_read(const Audited& about, const Verdict& verdict) con
     hub->request_read(about.id, std::move(monitors), verdict.alarm, verdict.blocked);
 }
 
+void Server::Impl::trace_tokens(const Audited& about, runtime::Delta& delta, bool blocked) const {
+    if (about.trace && !blocked) {
+        const auto& tok = engine.tokenizer();
+        for (const auto& t : delta.tokens) {
+            TokenTrace::Generated g;
+            g.text = t.bytes;
+            g.logprob = t.logprob;
+            g.reasoning = t.reasoning;
+            for (const auto& alt : t.top) {
+                g.top.emplace_back(tok.decode(std::span(&alt.token, 1)), alt.logprob);
+            }
+            about.trace->add(std::move(g));
+        }
+    }
+    for (auto& t : delta.tokens) {
+        if (t.top.size() > about.api_top) {
+            t.top.resize(about.api_top);
+        }
+    }
+}
+
+void Server::Impl::trace_readings(const Audited& about, const std::vector<monitor::Reading>& readings) const {
+    if (!about.trace) {
+        return;
+    }
+    Json monitors = Json::array();
+    for (const auto& r : readings) {
+        monitors.push_back({{"name", r.name},
+                            {"layer", r.layer},
+                            {"skip", r.skip},
+                            {"values", r.values},
+                            {"threshold", r.threshold ? Json(*r.threshold) : Json(nullptr)},
+                            {"score", r.score.value},
+                            {"cause", {r.score.begin, r.score.end}}});
+    }
+    about.trace->readings(std::move(monitors));
+}
+
 void Server::Impl::report_finish(const Audited& about, const Verdict& verdict,
                                  const runtime::Finish& finish) const {
+    if (about.trace) {
+        about.trace->finish();
+    }
     if (hub) {
         hub->request_finished(about.id,
                               verdict.blocked ? "blocked" : std::string(runtime::to_string(finish.reason)),
@@ -568,6 +619,22 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
     }
     audited->stream = common.stream;
     audited->content = std::move(content);
+    audited->api_top = request.top_logprobs;
+    if (hub) {
+        // Inspect's tokens: the summaries ride on the request's consumer slot, which only the ops
+        // endpoints' own jobs use, and the engine finds a few alternatives for every token.
+        audited->trace = std::make_shared<TokenTrace>(engine.config().layers);
+        if (!request.consumer) {
+            request.consumer = audited->trace->summaries();
+        }
+        request.top_logprobs = std::max(request.top_logprobs, kViewerAlternatives);
+        std::vector<std::string> pieces;
+        pieces.reserve(request.prompt.size());
+        for (const auto id : request.prompt) {
+            pieces.push_back(engine.tokenizer().decode(std::span(&id, 1)));
+        }
+        audited->trace->prompt(std::move(pieces));
+    }
     if (oversight.policy) {
         audited->prompt = request.prompt;
     }
@@ -594,6 +661,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
         hub->api_client(req.remote_addr, agent);
         hub->request_started({info.id, audited->line.request_id, req.path, common.stream, req.remote_addr,
                               agent, prompt_text(audited->content), job->prompt_tokens(), audited->edited});
+        hub->request_trace(info.id, audited->trace);
     }
     if (!common.ignored.empty()) {
         res.set_header("x-tunvord-ignored", join(common.ignored));
@@ -638,10 +706,12 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                 if (hub && !verdict.blocked) {
                     hub->request_text(audited->id, delta->content, delta->tokens.size());
                 }
+                trace_tokens(*audited, *delta, verdict.blocked);
                 reply.add(*delta);
                 continue;
             }
             if (const auto* read = std::get_if<runtime::PromptRead>(&*event)) {
+                trace_readings(*audited, read->readings);
                 verdict = decide(*audited, read->readings);
                 report_read(*audited, verdict);
                 if (verdict.blocked) {
@@ -711,6 +781,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                     return write(sink, ": keep-alive\n\n");  // a comment line; clients ignore it
                 }
                 if (const auto* read = std::get_if<runtime::PromptRead>(&*event)) {
+                    trace_readings(*st->about, read->readings);
                     st->verdict = decide(*st->about, read->readings);
                     st->decided = true;
                     report_read(*st->about, st->verdict);
@@ -733,6 +804,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                     if (hub) {
                         hub->request_text(st->about->id, delta->content, delta->tokens.size());
                     }
+                    trace_tokens(*st->about, *delta, false);
                     std::string out;
                     if (api == Api::chat) {
                         if (st->first || !delta->content.empty() || !delta->reasoning.empty() ||

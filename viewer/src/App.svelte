@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Header from "./components/Header.svelte";
+  import Inspect from "./components/Inspect.svelte";
   import Overview from "./components/Overview.svelte";
   import Placeholder from "./components/Placeholder.svelte";
   import Playground from "./components/Playground.svelte";
@@ -33,6 +34,8 @@
     <Overview />
   {:else if route.tab === "playground"}
     <Playground />
+  {:else if route.tab === "inspect"}
+    <Inspect />
   {:else}
     <Placeholder />
   {/if}

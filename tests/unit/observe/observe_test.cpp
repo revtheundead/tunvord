@@ -1,7 +1,9 @@
 #include "tunvord/observe/observe.hpp"
+#include "tunvord/observe/summaries.hpp"
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -84,6 +86,29 @@ TEST(Observer, ConsumersGetOnlyTheirLayersAndForgetOnRollback) {
     EXPECT_EQ(capture->values(1)[5], 2.0F);
     observer.rollback(1);
     EXPECT_EQ(capture->values(0).size(), 2U);
+}
+
+TEST(Summaries, NormsPerLayerAndTokenWithTheUpdateFromTheLayerBefore) {
+    obs::Summaries s(3);
+    // Chunks arrive layer by layer; both positions are complete only after layer 2.
+    const std::vector<float> a0{3, 4}, a1{3, 0}, a2{0, 0};
+    const std::vector<float> b0{1, 0}, b1{1, 1}, b2{4, 5};
+    s.residual(0, 0, a0);
+    s.residual(0, 1, b0);
+    s.residual(1, 0, a1);
+    s.residual(1, 1, b1);
+    EXPECT_EQ(s.snapshot().positions, 0U);
+    s.residual(2, 0, a2);
+    s.residual(2, 1, b2);
+    const auto snap = s.snapshot();
+    ASSERT_EQ(snap.positions, 2U);
+    EXPECT_FLOAT_EQ(snap.residual[0], 5);     // |(3,4)|
+    EXPECT_TRUE(std::isnan(snap.update[0]));  // layer 0: the embedding isn't read
+    EXPECT_FLOAT_EQ(snap.update[1], 4);       // (3,0) - (3,4)
+    EXPECT_FLOAT_EQ(snap.update[2], 3);       // (0,0) - (3,0)
+    EXPECT_FLOAT_EQ(snap.update[5], 5);       // (4,5) - (1,1)
+    s.rollback(1);
+    EXPECT_EQ(s.snapshot().positions, 1U);
 }
 
 }  // namespace

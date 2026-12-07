@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -14,8 +15,10 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
+#include "tunvord/observe/summaries.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/server/api.hpp"
 #include "tunvord/server/log.hpp"
@@ -40,7 +43,7 @@ class Server;
 
 namespace tunvord::server {
 
-inline constexpr const char* kViewerSchema = "1.2";
+inline constexpr const char* kViewerSchema = "1.3";
 
 // What a viewer needs to know about the engine, sent in `hello` and /v1/viewer/state.
 struct EngineInfo {
@@ -56,7 +59,8 @@ struct EngineInfo {
     // "local" when the listener is on loopback, "token" when other devices can reach it with the
     // token. The viewer warns that everyone holding the link sees every prompt.
     std::string access = "local";
-    Json monitors = Json::array();  // name, action, calibrated
+    Json monitors = Json::array();  // name, action, calibrated, scorer_sha256
+    std::string policy_sha256;      // empty without a policy
 };
 
 struct RequestStart {
@@ -71,6 +75,36 @@ struct RequestStart {
     Json edited;  // the behaviour it runs with: sha256, name, ops; null if none
 };
 
+// One request's tokens, for Inspect: the prompt's pieces, each generated token with its
+// probability and nearest alternatives, the per-layer summaries, and each prompt monitor's
+// per-token values. The API thread fills it while the request runs; the listener reads it.
+class TokenTrace {
+  public:
+    struct Generated {
+        std::string text;
+        float logprob = 0;
+        std::vector<std::pair<std::string, float>> top;  // most likely first
+        bool reasoning = false;
+    };
+    explicit TokenTrace(std::size_t layers);
+
+    // Read on the engine's thread; snapshots are safe from any thread.
+    [[nodiscard]] const std::shared_ptr<observe::Summaries>& summaries() const noexcept { return summaries_; }
+    void prompt(std::vector<std::string> pieces);
+    void add(Generated token);
+    void readings(Json monitors);  // name, layer, skip, values, threshold, score, cause
+    void finish();
+    [[nodiscard]] Json json() const;
+
+  private:
+    std::shared_ptr<observe::Summaries> summaries_;
+    mutable std::mutex mutex_;
+    std::vector<std::string> prompt_;
+    std::vector<Generated> generated_;
+    Json monitors_ = Json::array();
+    bool complete_ = false;
+};
+
 class Hub {
   public:
     using Clock = std::chrono::system_clock;
@@ -80,6 +114,7 @@ class Hub {
         std::size_t requests = 200;
         std::size_t samples = 900;  // 15 minutes, one a second
         std::size_t text_bytes = 8192;
+        std::size_t traces = 32;  // the newest requests whose tokens Inspect can open
         std::chrono::milliseconds progress_every{250};
     };
 
@@ -93,6 +128,14 @@ class Hub {
     void request_text(const std::string& id, const std::string& text, std::size_t tokens);
     void request_finished(const std::string& id, const std::string& outcome, const runtime::Usage& usage);
     void api_client(const std::string& address, const std::string& user_agent);
+    // Labels from Inspect go to this file, one JSON line each (none: labelling is off).
+    void set_labels(std::filesystem::path file);
+    // Marks a request as a false alarm or a missed attack, with the policy and monitor versions,
+    // and, when the owner asks, the prompt text the hub kept. Returns the record written.
+    [[nodiscard]] std::expected<Json, std::string> label(const std::string& id, const std::string& label,
+                                                         bool keep_text);
+    // The request's tokens, kept while it is among the newest Limits::traces.
+    void request_trace(const std::string& id, std::shared_ptr<const TokenTrace> trace);
 
     // From the sampler.
     void system_sample(Json sample);
@@ -127,12 +170,15 @@ class Hub {
     [[nodiscard]] Json requests() const;
     [[nodiscard]] Json system(std::int64_t since_ms = 0) const;
     [[nodiscard]] Json clients() const;
+    // GET /v1/viewer/requests/<id>/tokens; nothing for a request whose tokens aren't kept.
+    [[nodiscard]] std::optional<Json> trace(const std::string& id) const;
 
   private:
     struct Entry {
         Json json;
         std::string text;  // the reply so far
         Clock::time_point last_progress{};
+        std::shared_ptr<const TokenTrace> trace;
     };
     struct Viewer {
         std::weak_ptr<Subscriber> subscriber;
@@ -162,6 +208,7 @@ class Hub {
     std::vector<Viewer> viewers_;
     std::map<std::pair<std::string, std::string>, ApiClient> api_clients_;
     std::uint64_t next_viewer_ = 1;
+    std::filesystem::path labels_;
 };
 
 // Reads the process and the engine once a second into the Hub, on its own thread.

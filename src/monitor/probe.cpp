@@ -247,7 +247,9 @@ std::optional<Reading> read(const ProbeScorer& scorer, const std::string& model_
     if (!score) {
         return std::nullopt;
     }
-    Reading r{scorer.probe().name, *score, std::nullopt, false};
+    Reading r{scorer.probe().name, *score, std::nullopt, false, scorer.probe().layer,
+              scorer.probe().skip, {}};
+    r.values.assign(scorer.values().begin(), scorer.values().end());
     const auto& c = scorer.probe().calibration;
     if (c && c->model_sha256 == model_sha256 && c->enable_thinking == enable_thinking) {
         r.threshold = c->threshold;

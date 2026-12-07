@@ -61,7 +61,7 @@ TEST(Hub, HelloCarriesTheSchemaEngineAndRecentRequests) {
     ASSERT_GE(msgs.size(), 1U);
     EXPECT_EQ(msgs[0].first, "hello");
     const Json& hello = msgs[0].second;
-    EXPECT_EQ(hello["schema"], "1.2");
+    EXPECT_EQ(hello["schema"], "1.3");
     EXPECT_EQ(hello["engine"]["access"], "local");
     EXPECT_EQ(hello["engine"]["backend"], "cpu");
     EXPECT_EQ(hello["engine"]["file_type"], "Q8_0");
@@ -94,6 +94,46 @@ TEST(Hub, ARequestGoesFromStartedToFinishedWithItsBadge) {
     EXPECT_EQ(done["completion_tokens"], 3);
     EXPECT_EQ(done["reply"], "Hi");
     EXPECT_TRUE(done.contains("ttft_ms"));
+}
+
+TEST(Hub, LabelsGoToTheFileWithTheVersionsAndTextOnlyWhenAsked) {
+    sv::EngineInfo info;
+    info.model = "tiny";
+    info.policy_sha256 = "policy-sha";
+    info.monitors = Json::array({{{"name", "injection"}, {"scorer_sha256", "probe-sha"}}});
+    Hub hub(info);
+    hub.request_started(start("a"));
+    hub.request_read("a", Json::array({{{"name", "injection"}, {"outcome", "alarm"}, {"score", 0.9}}}), true,
+                     false);
+    EXPECT_FALSE(hub.label("a", "false_alarm", false));  // no file yet: labelling is off
+
+    const auto file = std::filesystem::temp_directory_path() / "tunvord-labels-test" / "labels.jsonl";
+    std::filesystem::remove_all(file.parent_path());
+    hub.set_labels(file);
+    EXPECT_FALSE(hub.label("a", "spam", false));
+    EXPECT_FALSE(hub.label("nobody", "false_alarm", false));
+    auto s = hub.subscribe("127.0.0.1", "browser");
+    (void)drain(*s);
+    ASSERT_TRUE(hub.label("a", "false_alarm", false));
+    ASSERT_TRUE(hub.label("a", "missed_attack", true));
+    std::ifstream in(file);
+    std::string first;
+    std::string second;
+    std::getline(in, first);
+    std::getline(in, second);
+    const Json a = Json::parse(first);
+    const Json b = Json::parse(second);
+    EXPECT_EQ(a["label"], "false_alarm");
+    EXPECT_EQ(a["policy_sha256"], "policy-sha");
+    EXPECT_EQ(a["monitors"][0]["scorer_sha256"], "probe-sha");
+    EXPECT_EQ(a["monitors"][0]["outcome"], "alarm");
+    EXPECT_FALSE(a.contains("text"));
+    EXPECT_EQ(b["text"], "Hello there");
+    EXPECT_EQ(hub.requests()["requests"][0]["label"], "missed_attack");
+    const auto msgs = drain(*s);
+    ASSERT_FALSE(msgs.empty());
+    EXPECT_EQ(msgs.back().second["phase"], "labelled");
+    std::filesystem::remove_all(file.parent_path());
 }
 
 TEST(Hub, BlockedAndEscalatedOutrankFlagged) {
@@ -328,7 +368,7 @@ TEST_F(Listener, ServesTheViewerAndTheStateOnLocalhost) {
     auto state = c.Get("/v1/viewer/state");
     ASSERT_TRUE(state);
     EXPECT_EQ(state->status, 200);
-    EXPECT_EQ(Json::parse(state->body)["schema"], "1.2");
+    EXPECT_EQ(Json::parse(state->body)["schema"], "1.3");
     auto bad = c.Get("/v1/viewer/system?since=soon");
     ASSERT_TRUE(bad);
     EXPECT_EQ(bad->status, 400);
@@ -436,12 +476,22 @@ TEST(ViewerEndToEnd, AViewerSeesARealRequestAndSystemSamples) {
         clients.emplace_back([&, k] {
             httplib::Client c("127.0.0.1", *api_port);
             c.set_read_timeout(20s);
-            const Json body = {{"messages", {{{"role", "user"}, {"content", "hello there"}}}},
-                               {"max_tokens", 6},
-                               {"stream", k == 1}};
+            Json body = {{"messages", {{{"role", "user"}, {"content", "hello there"}}}},
+                         {"max_tokens", 6},
+                         {"stream", k == 1}};
+            if (k == 0) {
+                body["logprobs"] = true;
+                body["top_logprobs"] = 2;
+            }
             auto r = c.Post("/v1/chat/completions", {{"User-Agent", "test-client"}}, body.dump(),
                             "application/json");
             EXPECT_TRUE(r && r->status == 200);
+            if (k == 0 && r) {
+                // The engine finds more alternatives for the viewer; the client gets what it asked for.
+                const Json lp = Json::parse(r->body)["choices"][0]["logprobs"]["content"];
+                ASSERT_FALSE(lp.empty());
+                EXPECT_EQ(lp[0]["top_logprobs"].size(), 2U);
+            }
         });
     }
     for (auto& t : clients) {
@@ -461,6 +511,31 @@ TEST(ViewerEndToEnd, AViewerSeesARealRequestAndSystemSamples) {
     const Json samples = hub->system()["samples"];
     ASSERT_FALSE(samples.empty());
     EXPECT_GT(samples.back()["generated_tokens_total"].get<std::uint64_t>(), 0U);
+
+    // Each request's tokens: the prompt's pieces, the reply with its alternatives, and a norm
+    // per layer for every position the model read.
+    httplib::Client v("127.0.0.1", *observe_port);
+    const std::string id = requests[0]["id"];
+    auto t = v.Get("/v1/viewer/requests/" + id + "/tokens");
+    ASSERT_TRUE(t);
+    ASSERT_EQ(t->status, 200) << t->body;
+    const Json tokens = Json::parse(t->body);
+    EXPECT_TRUE(tokens["complete"].get<bool>());
+    const auto prompt = tokens["prompt_tokens"].get<std::size_t>();
+    const auto layers = tokens["layers"].get<std::size_t>();
+    EXPECT_EQ(layers, (*engine)->config().layers);
+    ASSERT_EQ(tokens["tokens"].size(), prompt + 6);
+    EXPECT_EQ(tokens["tokens"][0]["segment"], "prompt");
+    const Json& reply = tokens["tokens"][prompt];
+    EXPECT_EQ(reply["segment"], "answer");
+    EXPECT_EQ(reply["top"].size(), 5U);
+    EXPECT_LE(reply["logprob"].get<double>(), 0);
+    // The last reply token is never fed back, so the model read one position fewer.
+    ASSERT_EQ(tokens["update_norm"].size(), prompt + 5);
+    EXPECT_TRUE(tokens["update_norm"][0][0].is_null());
+    EXPECT_GT(tokens["update_norm"][0][1].get<double>(), 0);
+    EXPECT_EQ(tokens["residual_norm"][0].size(), layers);
+    EXPECT_EQ(v.Get("/v1/viewer/requests/chatcmpl-none/tokens")->status, 404);
 }
 
 // A phone URL with a 64-character token: version 6 at level M (41 modules), plus the quiet zone.

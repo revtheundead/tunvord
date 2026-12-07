@@ -102,7 +102,7 @@ TEST(Policy, AFileOrProbeThatIsNotThereIsAnError) { EXPECT_FALSE(load_policy("/n
 TEST(Decide, AScoreActsOnlyStrictlyAboveItsThreshold) {
     MonitorPolicy m;
     m.action = Action::block;
-    Reading r{"x", {1.5F, 2, 4}, 1.5, false};
+    Reading r{"x", {1.5F, 2, 4}, 1.5, false, 0, 0, {}};
     EXPECT_EQ(decide(m, &r).outcome, Outcome::below);
     r.score.value = 1.6F;
     auto d = decide(m, &r);
@@ -118,7 +118,7 @@ TEST(Decide, AScoreActsOnlyStrictlyAboveItsThreshold) {
 TEST(Decide, WithoutACalibratedThresholdThePolicyDecides) {
     MonitorPolicy m;
     m.action = Action::block;
-    const Reading r{"x", {9.0F, 0, 1}, std::nullopt, false};
+    const Reading r{"x", {9.0F, 0, 1}, std::nullopt, false, 0, 0, {}};
     EXPECT_EQ(decide(m, &r).outcome, Outcome::uncalibrated);
     EXPECT_FALSE(decide(m, &r).acts(m));
     m.uncalibrated = Uncalibrated::block;

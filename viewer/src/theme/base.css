@@ -62,3 +62,77 @@ a:hover {
 .shape {
   font-family: var(--font-ui);
 }
+/* Shared layout and controls. :where() keeps them at zero specificity, so a component's own rule
+   for the same class always wins. */
+:where(.page) {
+  max-width: 1328px;
+  margin: 0 auto;
+  padding: 24px 28px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+:where(.card) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+:where(.row) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+:where(.grow) {
+  flex: 1 0 auto;
+}
+:where(.quiet) {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+:where(.problem) {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--blocked);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  font-size: 13px;
+}
+:where(.btn) {
+  font: inherit;
+  font-size: 13px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+:where(.btn.primary) {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--on-accent-fill);
+}
+:where(.btn.small) {
+  height: 28px;
+  font-size: 12px;
+}
+:where(.btn:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 720px) {
+  :where(.page) {
+    padding: 16px 14px 88px;
+    gap: 14px;
+  }
+}
