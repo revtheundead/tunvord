@@ -15,6 +15,9 @@ constexpr std::array kCatalog = {
     CatalogEntry{"qwen3-1_7b-q8_0", "Qwen/Qwen3-1.7B-GGUF", "90862c4b9d2787eaed51d12237eafdfe7c5f6077",
                  "Qwen3-1.7B-Q8_0.gguf", 1834426016,
                  "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a", "Apache-2.0"},
+    CatalogEntry{"qwen3-8b-q8_0", "Qwen/Qwen3-8B-GGUF", "7c41481f57cb95916b40956ab2f0b139b296d974",
+                 "Qwen3-8B-Q8_0.gguf", 8709518112,
+                 "408b955510e196121c1c375201744783b5c9a43c7956d73fc78df54c66e883d6", "Apache-2.0"},
 };
 
 }  // namespace
