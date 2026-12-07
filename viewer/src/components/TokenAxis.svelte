@@ -5,10 +5,17 @@
   import mako from "../theme/mako.json";
   import { eegCells, type Trace, valueAt } from "../lib/inspect";
 
-  let { trace, cursor, monitor, pick }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void } = $props();
+  // compact: Overview's small version, which fits the width and is shorter.
+  let {
+    trace,
+    cursor,
+    monitor,
+    pick,
+    compact = false,
+  }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void; compact?: boolean } = $props();
 
   const LUT: string[] = Array.from({ length: 256 }, (_, i) => "#" + mako.hex.slice(i * 6, i * 6 + 6));
-  const TIMELINE = 72;
+  const TIMELINE = $derived(compact ? 40 : 72);
 
   let strip = $state<HTMLDivElement | null>(null);
   let width = $state(600);
@@ -16,8 +23,8 @@
   let eeg = $state<HTMLCanvasElement | null>(null);
 
   const count = $derived(trace.tokens.length);
-  const col = $derived(Math.max(4, Math.floor(width / Math.max(1, count))));
-  const row = $derived(width < 500 ? 4 : 6);
+  const col = $derived(Math.max(compact ? 2 : 4, Math.floor(width / Math.max(1, count))));
+  const row = $derived(compact ? 2 : width < 500 ? 4 : 6);
   const cells = $derived(eegCells(trace.update_norm, trace.layers));
   const m = $derived(trace.monitors[monitor] ?? null);
 

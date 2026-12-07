@@ -2,7 +2,9 @@
   import { chat, focus, go, live, opened, playground, TOUR_EMAIL, tour } from "../lib/app.svelte";
   import { bytes, clientName, clock, duration, latency, MISSING, rate, splitCause } from "../lib/format";
   import type { RequestInfo } from "../lib/types";
+  import { fetchTrace, type Trace } from "../lib/inspect";
   import BadgeChip from "./BadgeChip.svelte";
+  import TokenAxis from "./TokenAxis.svelte";
 
   const s = $derived(live.system);
   const engine = $derived(live.engine);
@@ -37,6 +39,32 @@
     tour.step = 1;
     go("chat", TOUR_EMAIL);
   }
+
+  // The latest request's tokens, for the small timeline and EEG: fetched when it changes, and
+  // each second until the engine has them all.
+  let mini = $state<Trace | null>(null);
+  $effect(() => {
+    const id = latest?.id;
+    void latest?.status;
+    if (!id) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const t = await fetchTrace(id);
+        if (stop) return;
+        mini = t;
+        if (t && !t.complete) timer = setTimeout(load, 1000);
+      } catch {
+        // The engine may have dropped its tokens; the request still links to Inspect.
+      }
+    };
+    void load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  });
 
   let ask = $state("");
   function submit(e: SubmitEvent): void {
@@ -159,7 +187,10 @@
         {:else if latest.status === "blocked"}
           <p class="reply quiet">No reply was sent: a monitor blocked it.</p>
         {/if}
-        <p class="quiet">The alarm timeline and the EEG (how active each layer was on each token) arrive with Inspect.</p>
+        {#if mini && mini.id === latest.id && mini.tokens.length > 1}
+          <p class="label">Timeline · {mini.monitors[0]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · how much each layer changed on each token</p>
+          <TokenAxis trace={mini} cursor={null} monitor={0} pick={() => open(latest)} compact />
+        {/if}
         <div class="row">
           {#if latest.badge !== "none"}<button class="btn primary" onclick={() => open(latest)}>Why did it fire?</button>{/if}
           <button class="btn" onclick={() => open(latest)}>Open in Inspect</button>
