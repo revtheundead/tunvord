@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Compare paths
         id: paths
         env:
@@ -50,6 +51,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -93,6 +96,23 @@ jobs:
 
   # The viewer: types, tests, build, the gzipped size budget, and the colour checks that fail a
   # token change dropping any pair under its bar (text 4.5:1 by axe, non-text 3:1, the EEG map).
+  workflows:
+    # zizmor's static checks of every workflow: template injection, excessive permissions,
+    # unpinned actions, credentials left in checkouts. Its online audits use the job's token,
+    # read-only, to look up pinned commits and known advisories.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: zizmor, pinned in uv.lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --locked --only-group dev zizmor --format github .github/workflows
+
   viewer:
     runs-on: ubuntu-24.04
     defaults:
@@ -100,6 +120,8 @@ jobs:
         working-directory: viewer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -146,6 +168,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -169,6 +193,8 @@ jobs:
     name: build (${{ matrix.preset }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
@@ -211,6 +237,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
@@ -248,6 +275,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -292,6 +320,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -334,6 +363,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
@@ -355,6 +386,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
@@ -372,6 +405,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: C++23 features on the Alpine Clang release lane
         run: |
           image=$(python3 -c "import json; print(json.load(open('cmake/toolchain.json'))['alpine']['image'])")
@@ -390,7 +425,7 @@ jobs:
 
   ci-summary:
     if: always()
-    needs: [changes, lint, viewer, python, build, tsan, pr-slice, fuzz, a53, arm, toolchains]
+    needs: [changes, lint, workflows, viewer, python, build, tsan, pr-slice, fuzz, a53, arm, toolchains]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed, or was skipped because its paths didn't change

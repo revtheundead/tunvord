@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   viewer:
+    name: Viewer
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -49,6 +50,7 @@ jobs:
           if-no-files-found: error
 
   binary:
+    name: Static binary (${{ matrix.arch }})
     needs: viewer
     strategy:
       fail-fast: false
@@ -124,13 +126,14 @@ jobs:
           if-no-files-found: error
 
   publish:
+    name: Sign, attest and draft the release
     if: github.ref_type == 'tag'
     needs: binary
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write  # create the draft release and upload its files
+      id-token: write  # cosign's keyless signing and the provenance attestation
+      attestations: write  # store the provenance attestation
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:

@@ -37,6 +37,8 @@ dev = [
   "hulder==0.5.0",
   # The viewer's colour-map check (viewer/checks/mako.py).
   "colorspacious==1.1.2",
+  # Static checks of the GitHub workflows, in CI's `workflows` job.
+  "zizmor==1.33.1",
 ]
 
 [build-system]
