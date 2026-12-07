@@ -23,6 +23,23 @@ export interface MonitorInfo {
   calibrated: boolean;
   // Schema 1.3: names the probe file, as the audit log does.
   scorer_sha256?: string;
+  // Schema 1.4: the probe and its calibration.
+  kind?: string;
+  layer?: number;
+  window?: number;
+  base_model?: string;
+  threshold?: number | null;
+  threshold_set_by_hand?: boolean;
+  calibration?: Calibration | null;
+}
+
+export interface Calibration {
+  target_fpr: number;
+  benign: number;
+  benign_above: number;
+  attacks: number;
+  method: string;
+  enable_thinking: boolean;
 }
 
 export type Badge = "none" | "flagged" | "blocked" | "escalated";

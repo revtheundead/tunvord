@@ -3,8 +3,8 @@
   import Chat from "./components/Chat.svelte";
   import Header from "./components/Header.svelte";
   import Inspect from "./components/Inspect.svelte";
+  import Monitors from "./components/Monitors.svelte";
   import Overview from "./components/Overview.svelte";
-  import Placeholder from "./components/Placeholder.svelte";
   import Playground from "./components/Playground.svelte";
   import SystemStrip from "./components/SystemStrip.svelte";
   import { live, loadTheme, readHash, route, TAB_NAMES, TABS, takeToken } from "./lib/app.svelte";
@@ -40,7 +40,7 @@
   {:else if route.tab === "inspect"}
     <Inspect />
   {:else}
-    <Placeholder />
+    <Monitors />
   {/if}
 </main>
 <nav class="bottom" aria-label="Areas">
