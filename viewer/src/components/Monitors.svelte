@@ -60,8 +60,15 @@
                     <span class="mono">{c.benign_above}</span> of <span class="mono">{c.benign.toLocaleString("en")}</span> benign units above the threshold on the calibration set{#if ub !== null}, upper bound <span class="mono">{pct(ub)}</span>{/if}.
                   </span>
                   <span class="quiet block">
-                    Target <span class="mono">{pct(c.target_fpr)}</span>{#if c.attacks}{" · "}<span class="mono">{c.attacks.toLocaleString("en")}</span> attacks{/if}{#if c.method}{" · "}{c.method}{/if}{c.enable_thinking ? " · with thinking on" : ""}. It holds for this model file and this way of rendering prompts.
+                    Target <span class="mono">{pct(c.target_fpr)}</span>{#if c.attacks}{" · "}<span class="mono">{c.attacks.toLocaleString("en")}</span> attacks{/if}{#if c.method}{" · "}{c.method}{/if}{c.enable_thinking ? " · with thinking on" : " · with thinking off"}. It holds for this model file and this way of rendering prompts.
                   </span>
+                  {#if c.other_mode}
+                    {@const o = c.other_mode}
+                    <span class="quiet block">
+                      With thinking {o.enable_thinking ? "on" : "off"}, at the same threshold: <span class="mono">{o.benign_above}</span> of <span class="mono">{o.benign.toLocaleString("en")}</span> benign units above it (upper bound <span class="mono">{pct(o.fpr_upper)}</span>), <span class="mono">{o.detected}</span> of <span class="mono">{o.attacks.toLocaleString("en")}</span> attacks caught (lower bound <span class="mono">{pct(o.tpr_lower)}</span>).
+                      {o.serves ? "Within the bars, so it decides those requests too." : "Outside the bars, so those requests are scored but not decided."}
+                    </span>
+                  {/if}
                 {:else if m.threshold_set_by_hand}
                   <span class="uncal"><span class="shape" aria-hidden="true">◇</span> uncalibrated</span>
                   <span class="block">The threshold was set by hand, so its false-alarm rate is unknown.</span>

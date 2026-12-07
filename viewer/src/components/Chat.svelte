@@ -18,7 +18,7 @@
   const opCount = $derived(chat.ops(playground).length);
   const replies = $derived(chat.shown.filter((n) => n.role === "assistant"));
   // Monitors whose threshold was calibrated with thinking off: with "Think first" on they score but don't decide.
-  const offOnly = $derived(live.monitors.filter((m) => m.calibration && !m.calibration.enable_thinking && !m.threshold_set_by_hand).map((m) => m.name));
+  const offOnly = $derived(live.monitors.filter((m) => m.calibration && !m.calibration.enable_thinking && !m.calibration.other_mode?.serves && !m.threshold_set_by_hand).map((m) => m.name));
   const forkNode = $derived(fork ? chat.tree.nodes[fork.id] : undefined);
   const forkPiece = $derived(fork && forkNode?.pieces ? forkNode.pieces[fork.at] : undefined);
 

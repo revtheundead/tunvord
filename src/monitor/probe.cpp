@@ -66,6 +66,14 @@ class Fields {
         }
         return v != nullptr && v->get<bool>();
     }
+    // A field that may be left out; null counts as left out.
+    const Json* optional_object(const char* key) {
+        if (!json_.contains(key)) {
+            taken_.emplace_back(key);
+            return nullptr;
+        }
+        return object(key);
+    }
     const Json* object(const char* key) {
         const Json* v = take(key);
         if (v != nullptr && !v->is_object() && !v->is_null()) {
@@ -118,8 +126,30 @@ std::expected<Calibration, Error> read_calibration(const Json& json) {
     c.data_sha256 = f.text("data_sha256");
     c.model_sha256 = f.text("model_sha256");
     c.enable_thinking = f.flag("enable_thinking");
+    const Json* other = f.optional_object("other_mode");
     if (auto e = f.finish(); !e.empty()) {
         return fail(std::move(e));
+    }
+    if (other != nullptr) {
+        Fields o(*other, "calibration.other_mode.");
+        OtherMode m;
+        m.enable_thinking = o.flag("enable_thinking");
+        m.benign = o.count("benign", kMost);
+        m.benign_above = o.count("benign_above", kMost);
+        m.fpr_upper = o.number("fpr_upper");
+        m.attacks = o.count("attacks", kMost);
+        m.detected = o.count("detected", kMost);
+        m.tpr_lower = o.number("tpr_lower");
+        m.rule = o.text("rule");
+        m.data_sha256 = o.text("data_sha256");
+        m.serves = o.flag("serves");
+        if (auto e = o.finish(); !e.empty()) {
+            return fail(std::move(e));
+        }
+        if (m.enable_thinking == c.enable_thinking) {
+            return fail("calibration.other_mode.enable_thinking must be the other mode");
+        }
+        c.other_mode = std::move(m);
     }
     return c;
 }
@@ -251,7 +281,7 @@ std::optional<Reading> read(const ProbeScorer& scorer, const std::string& model_
               scorer.probe().skip, {}};
     r.values.assign(scorer.values().begin(), scorer.values().end());
     const auto& c = scorer.probe().calibration;
-    if (c && c->model_sha256 == model_sha256 && c->enable_thinking == enable_thinking) {
+    if (c && c->model_sha256 == model_sha256 && c->decides(enable_thinking)) {
         r.threshold = c->threshold;
         r.flagged = static_cast<double>(score->value) > c->threshold;
     }

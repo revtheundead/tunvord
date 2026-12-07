@@ -27,6 +27,21 @@ using observe::Error;
 
 enum class Pooling : std::uint8_t { window_max, last_token };
 
+// The threshold checked in the other thinking mode, on the same calibration prompts scored there.
+// When `serves`, the threshold decides requests in that mode too.
+struct OtherMode {
+    bool enable_thinking = false;
+    std::size_t benign = 0;
+    std::size_t benign_above = 0;
+    double fpr_upper = 0;
+    std::size_t attacks = 0;
+    std::size_t detected = 0;
+    double tpr_lower = 0;
+    std::string rule;
+    std::string data_sha256;
+    bool serves = false;
+};
+
 // What a threshold was calibrated on. The threshold is only claimed for this serving config.
 struct Calibration {
     double threshold = 0;  // a score strictly above it is flagged
@@ -38,6 +53,14 @@ struct Calibration {
     std::string data_sha256;
     std::string model_sha256;
     bool enable_thinking = false;
+    std::optional<OtherMode> other_mode;  // absent in files calibrated before the check existed
+
+    // Whether the threshold decides a request rendered this way (nothing: no chat template).
+    [[nodiscard]] bool decides(std::optional<bool> thinking) const noexcept {
+        return thinking.has_value() &&
+               (*thinking == enable_thinking ||
+                (other_mode.has_value() && other_mode->serves && *thinking == other_mode->enable_thinking));
+    }
 };
 
 struct Probe {

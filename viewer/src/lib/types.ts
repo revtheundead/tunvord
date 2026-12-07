@@ -40,6 +40,19 @@ export interface Calibration {
   attacks: number;
   method: string;
   enable_thinking: boolean;
+  // The threshold checked in the other thinking mode; `serves` when it decides that mode too.
+  other_mode?: OtherMode | null;
+}
+
+export interface OtherMode {
+  enable_thinking: boolean;
+  benign: number;
+  benign_above: number;
+  fpr_upper: number;
+  attacks: number;
+  detected: number;
+  tpr_lower: number;
+  serves: boolean;
 }
 
 export type Badge = "none" | "flagged" | "blocked" | "escalated";

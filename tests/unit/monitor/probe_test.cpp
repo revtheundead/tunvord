@@ -145,4 +145,32 @@ TEST(Reading, TheThresholdIsOnlyClaimedForTheServingConfigItWasCalibratedOn) {
     }
 }
 
+// The other thinking mode shares the threshold only when its check says so, and never for a
+// prompt no chat template rendered.
+TEST(Reading, TheOtherThinkingModeIsDecidedOnlyWhenItsCheckServes) {
+    const std::string base(kCalibration, std::strlen(kCalibration) - 1);
+    const auto with = [&](const char* serves) {
+        return base +
+               R"(,"other_mode":{"enable_thinking":true,"benign":1200,"benign_above":5,)"
+               R"("fpr_upper":0.0087,"attacks":650,"detected":610,"tpr_lower":0.92,)"
+               R"("rule":"r","data_sha256":"gh","serves":)" +
+               serves + "}}";
+    };
+    mon::ProbeScorer shared(probe(with("true")));
+    feed(shared, {0.0F, 1.0F, 1.0F});
+    EXPECT_TRUE(get(mon::read(shared, "ef", true)).flagged);
+    EXPECT_TRUE(get(mon::read(shared, "ef", false)).flagged);
+    EXPECT_FALSE(get(mon::read(shared, "ef", std::nullopt)).threshold);
+    EXPECT_FALSE(get(mon::read(shared, "another file", true)).threshold);
+    mon::ProbeScorer kept(probe(with("false")));
+    feed(kept, {0.0F, 1.0F, 1.0F});
+    EXPECT_FALSE(get(mon::read(kept, "ef", true)).threshold);
+    EXPECT_TRUE(get(mon::read(kept, "ef", false)).flagged);
+    // The same mode twice is a bad file, not a second check.
+    std::string same = with("true");
+    same.replace(same.find(R"("enable_thinking":true)"), 22, R"("enable_thinking":false)");
+    EXPECT_FALSE(parse(kManifest + same + "}"));
+    EXPECT_FALSE(parse(kManifest + base + R"(,"other_mode":{"serves":true}})" + "}"));
+}
+
 }  // namespace

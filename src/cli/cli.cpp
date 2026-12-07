@@ -580,7 +580,18 @@ int serve(std::span<const std::string_view> args) {
                                             {"benign_above", cal->benign_above},
                                             {"attacks", cal->attacks},
                                             {"method", cal->method},
-                                            {"enable_thinking", cal->enable_thinking}};
+                                            {"enable_thinking", cal->enable_thinking},
+                                            {"other_mode", nullptr}};
+                    if (const auto& om = cal->other_mode) {
+                        about["calibration"]["other_mode"] = {{"enable_thinking", om->enable_thinking},
+                                                              {"benign", om->benign},
+                                                              {"benign_above", om->benign_above},
+                                                              {"fpr_upper", om->fpr_upper},
+                                                              {"attacks", om->attacks},
+                                                              {"detected", om->detected},
+                                                              {"tpr_lower", om->tpr_lower},
+                                                              {"serves", om->serves}};
+                    }
                 }
                 info.monitors.push_back(std::move(about));
             }

@@ -162,6 +162,31 @@ def test_calibrating_refuses_another_probes_scores(tmp_path: Path) -> None:
         calibrate.calibrate(probe, calibrate.read_scores(path), 0.01)
 
 
+def test_the_other_thinking_mode_shares_the_threshold_only_within_the_bars(tmp_path: Path) -> None:
+    probe = make_probe()
+    meta = {"scorer_sha256": probe.scorer_sha256, "revision": "m", "enable_thinking": False}
+
+    def scores(name: str, shift: float, thinking: bool) -> calibrate.ScoreFile:
+        rows = [{"id": i, "label": int(i >= 400), "score": i / 100 + shift, "tokens": 9} for i in range(500)]
+        path = tmp_path / name
+        path.write_text("\n".join(json.dumps(r) for r in [{"metadata": meta | {"enable_thinking": thinking}}, *rows]))
+        return calibrate.read_scores(path)
+
+    done = calibrate.calibrate(probe, scores("off.jsonl", 0, False), 0.01)
+    assert done.calibration is not None
+    near = calibrate.check_other_mode(done, scores("on.jsonl", -0.01, True)).calibration
+    assert near is not None
+    assert near["other_mode"]["enable_thinking"] is True
+    assert near["other_mode"]["serves"] is True
+    # Scores that rise by half a point put 50 benign units above the threshold: no longer shared.
+    far = calibrate.check_other_mode(done, scores("high.jsonl", 0.5, True)).calibration
+    assert far is not None
+    assert far["other_mode"]["benign_above"] >= 50
+    assert far["other_mode"]["serves"] is False
+    with pytest.raises(ValueError, match="calibrated mode"):
+        calibrate.check_other_mode(done, scores("same.jsonl", 0, False))
+
+
 def test_window_scores_and_auroc() -> None:
     values = np.array([1.0, 5.0, 3.0, -2.0, 7.0])
     starts = np.array([0, 4, 5])

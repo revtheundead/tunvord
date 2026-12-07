@@ -378,8 +378,7 @@ int score(const Flags& flags, Options o) {
     const std::string scorer = probe->sha256;
     const std::string base_model = probe->base_model;
     const std::size_t layer = probe->layer;
-    const bool thinking_matches = calibrated && probe->calibration->enable_thinking == o.thinking;
-    if (calibrated && !thinking_matches) {
+    if (calibrated && !probe->calibration->decides(o.thinking)) {
         return fail("the probe is calibrated with thinking " +
                     std::string(probe->calibration->enable_thinking ? "on" : "off") +
                     "; it has no threshold for the other mode");
