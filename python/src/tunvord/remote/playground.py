@@ -97,7 +97,9 @@ def rate_hits(texts: list[str], lexicon: list[str]) -> list[int]:
 
 @app.function(cpu=CORES, memory=20 * 1024, timeout=3 * 60 * 60, volumes=VOLUMES)
 def run_unit(job: dict[str, Any]) -> dict[str, Any]:
-    import numpy as np
+    import importlib
+
+    np: Any = importlib.import_module("numpy")
 
     started = time.time()
     model, op, unit = job["model"], job["op"], job["unit"]
@@ -143,7 +145,7 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
         seed_size, seed_unit = SIZES.index(model), UNITS.index(unit)
         segment = {"segment": "generated"}
         if op == "concept":
-            controls = []
+            controls: list[list[float]] = []
             for k in range(CONTROLS):
                 rng = np.random.Generator(
                     np.random.PCG64(np.random.SeedSequence([job["seed"], seed_size, seed_unit, k]))
@@ -167,7 +169,7 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
         else:
             top = concept["neurons"][:K_NEURONS]
             deltas = [n[2] for n in top]
-            groups = []
+            groups: list[list[list[float]]] = []
             for k in range(CONTROLS):
                 entropy = [job["seed"], seed_size, seed_unit, k, 1]
                 rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence(entropy)))
@@ -198,15 +200,24 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
             r = call("/v1/chat/completions", body)
             return r["choices"][0]["message"]["content"], r["usage"]["completion_tokens"]
 
-        prompts = job["prompts"]
+        prompts: list[str] = job["prompts"]
         tokens = 0
+
+        def plain(prompt: str) -> tuple[str, int]:
+            return generate(prompt, None)
+
+        def edited(task: tuple[str, int, float]) -> tuple[str, int]:
+            prompt, which, s = task
+            return generate(prompt, ops_for(s, which))
+
         with ThreadPoolExecutor(STREAMS) as pool:
-            base = list(pool.map(lambda p: generate(p, None), prompts))
+            base = list(pool.map(plain, prompts))
             tokens += sum(t for _, t in base)
-            points = []
-            for s in job["strengths"]:
-                tasks = [(p, which) for which in range(-1, CONTROLS) for p in prompts]
-                outs = list(pool.map(lambda t, s=s: generate(t[0], ops_for(s, t[1])), tasks))
+            points: list[dict[str, Any]] = []
+            strengths: list[float] = job["strengths"]
+            for s in strengths:
+                tasks = [(p, which, s) for which in range(-1, CONTROLS) for p in prompts]
+                outs = list(pool.map(edited, tasks))
                 tokens += sum(t for _, t in outs)
                 texts = [o for o, _ in outs]
                 n = len(prompts)

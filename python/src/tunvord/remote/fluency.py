@@ -33,9 +33,12 @@ app = modal.App("tunvord-fluency", image=image)
 
 @app.function(gpu="L4", cpu=8, memory=32768, timeout=40 * 60)
 def run_judge(rows: list[dict[str, str]], prompt: str) -> dict[str, Any]:
-    import torch
-    from huggingface_hub import snapshot_download
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    import importlib
+
+    torch: Any = importlib.import_module("torch")
+    snapshot_download: Any = importlib.import_module("huggingface_hub").snapshot_download
+    transformers: Any = importlib.import_module("transformers")
+    AutoModelForCausalLM, AutoTokenizer = transformers.AutoModelForCausalLM, transformers.AutoTokenizer
 
     started = time.time()
     path = snapshot_download(JUDGE, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"])
