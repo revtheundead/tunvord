@@ -17,6 +17,7 @@ stopped.
 
 import hashlib
 import json
+import shutil
 import subprocess
 import tempfile
 import time
@@ -68,6 +69,15 @@ def capture_part(
     started = time.time()
     lines = (at / "data" / f"{role}.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
     out = part_dir(run, role, part, model)
+    # `tunvord capture` writes the manifest last, so a part that has one finished, and a part
+    # without one was cut short (Modal restarts a preempted container with the same input).
+    done = out / "manifest.json"
+    if done.exists():
+        manifest = json.loads(done.read_text(encoding="utf-8"))
+        tokens = sum(e["tokens"] for e in manifest["examples"])
+        return {"role": role, "part": part, "tokens": tokens, "seconds": 0.0, "reused": True}
+    if out.exists():
+        shutil.rmtree(out)
     with tempfile.TemporaryDirectory() as scratch:
         mine = Path(scratch) / "in.jsonl"
         mine.write_text("".join(lines[part::of]), encoding="utf-8")
