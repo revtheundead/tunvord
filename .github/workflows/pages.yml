@@ -1,0 +1,56 @@
+# The static demo on GitHub Pages: the viewer replaying viewer/demo/session.json, with no engine.
+# Run by hand only. The repository's Pages source must be set to "GitHub Actions".
+name: Pages demo
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the demo
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Node
+        working-directory: .
+        run: |
+          python3 scripts/toolchain.py fetch node
+          echo "$PWD/.cache/toolchain/node/bin" >> "$GITHUB_PATH"
+      - name: Packages
+        run: npm ci --no-audit --no-fund
+      - name: Type check, tests and the demo build
+        run: |
+          npm run check
+          npm test
+          npm run build:demo
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        with:
+          path: viewer/dist-demo
+
+  deploy:
+    name: Publish to Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write  # publish the demo
+      id-token: write  # deploy-pages proves the run's identity to Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
