@@ -70,6 +70,8 @@ export interface MonitorResult {
   blocked: boolean;
   cause: [number, number] | null;
   cause_text?: string;
+  // Read under an op that edits the prompt: the threshold isn't calibrated for it.
+  under_intervention?: boolean;
 }
 
 export interface RequestInfo {

@@ -4,6 +4,8 @@
   import type { RequestInfo } from "../lib/types";
   import { fetchTrace, type Trace } from "../lib/inspect";
   import BadgeChip from "./BadgeChip.svelte";
+  import Blinded from "./Blinded.svelte";
+  import { blinded } from "../lib/monitors";
   import TokenAxis from "./TokenAxis.svelte";
 
   const s = $derived(live.system);
@@ -176,10 +178,11 @@
           {#if latest.status === "running" && latest.read_at === undefined && live.monitors.length > 0}
             <span class="meta">monitors reading…</span>
           {:else}
-            <BadgeChip badge={latest.badge} detail={detail(latest)} reply />
+            <BadgeChip badge={latest.badge} detail={detail(latest)} reply blinded={blinded(latest, live.requests) !== null} />
           {/if}
         </div>
         <p class="prompt">{parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2]}</p>
+        <Blinded request={latest} />
         {#if latest.reply}
           <!-- A region that scrolls takes focus so it can be scrolled from the keyboard (axe scrollable-region-focusable). -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -246,7 +249,7 @@
                 <td class="mono">{clock(r.started)}</td>
                 <td>{clientName(r.user_agent, r.client)}</td>
                 <td class="mono">{r.prompt_tokens} / {r.completion_tokens}</td>
-                <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} />{:else}<span class="quiet">reading…</span>{/if}</td>
+                <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} blinded={blinded(r, live.requests) !== null} />{:else}<span class="quiet">reading…</span>{/if}</td>
                 {#if r.status === "running"}<td>running</td>{:else}<td class="mono">{latency(r.ms)}</td>{/if}
                 <td>{#if r.edited}<span class="edited"><span class="shape" aria-hidden="true">◆</span> <span class="mono">{r.edited.ops.length}</span> op{r.edited.ops.length === 1 ? "" : "s"}</span>{:else}<span class="quiet">none</span>{/if}</td>
               </tr>

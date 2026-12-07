@@ -2,7 +2,8 @@
   import type { Badge } from "../lib/types";
 
   // Shape, word and colour together, always: the shape carries the state without colour.
-  let { badge, detail = "", reply = false }: { badge: Badge; detail?: string; reply?: boolean } = $props();
+  // `blinded`: a monitor read the request under an edit to its prompt and didn't decide it.
+  let { badge, detail = "", reply = false, blinded = false }: { badge: Badge; detail?: string; reply?: boolean; blinded?: boolean } = $props();
 
   const looks: Record<Badge, { shape: string; word: string }> = {
     none: { shape: "○", word: "none fired" },
@@ -13,10 +14,17 @@
   const look = $derived(looks[badge]);
 </script>
 
-<span class="badge {badge}">
-  <span class="shape" aria-hidden="true">{look.shape}</span>
-  {badge === "none" && reply ? "no monitor fired" : look.word}{#if detail}<span class="detail"> · {detail}</span>{/if}
-</span>
+{#if badge === "none" && blinded}
+  <span class="badge uncal">
+    <span class="shape" aria-hidden="true">◇</span>
+    uncalibrated under edit{#if detail}<span class="detail"> · {detail}</span>{/if}
+  </span>
+{:else}
+  <span class="badge {badge}">
+    <span class="shape" aria-hidden="true">{look.shape}</span>
+    {badge === "none" && reply ? "no monitor fired" : look.word}{#if detail}<span class="detail"> · {detail}</span>{/if}
+  </span>
+{/if}
 
 <style>
   .badge {
@@ -34,6 +42,11 @@
   .none {
     color: var(--ink-2);
     border-color: var(--line-strong);
+  }
+  .uncal {
+    color: var(--ink);
+    border-style: dashed;
+    border-color: var(--flagged);
   }
   .flagged {
     color: var(--flagged);

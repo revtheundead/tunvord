@@ -4,6 +4,8 @@
   // monitor fired, why. One token cursor is shared by the transcript and both canvases.
   import { untrack } from "svelte";
   import BadgeChip from "./BadgeChip.svelte";
+  import Blinded from "./Blinded.svelte";
+  import { blinded } from "../lib/monitors";
   import TokenAxis from "./TokenAxis.svelte";
   import AlarmView from "./AlarmView.svelte";
   import LabelBar from "./LabelBar.svelte";
@@ -153,7 +155,7 @@
               <span class="mono when">{clock(r.started)}</span>
               <span class="who grow">{clientName(r.user_agent, r.client)}</span>
               {#if r.edited}<span class="edited" title="Ran with ops">◆</span>{/if}
-              {#if r.badge !== "none"}<BadgeChip badge={r.badge} />{/if}
+              {#if r.badge !== "none"}<BadgeChip badge={r.badge} />{:else if blinded(r, live.requests)}<BadgeChip badge="none" blinded />{/if}
             </span>
             <span class="prompt">{r.prompt || "(no text)"}</span>
             {#if !opened.has(r.id) && r.badge !== "none"}<span class="new">not opened</span>{/if}
@@ -177,10 +179,11 @@
         <a class="back" href="#/inspect">‹ Requests</a>
         <nav class="crumbs quiet" aria-label="Breadcrumb">Requests › <span class="mono">{clock(request.started)}</span> {clientName(request.user_agent, request.client)}{fired.length ? " › Alarm" : ""}</nav>
         <div class="row">
-          <BadgeChip badge={request.badge} reply detail={fired[0] ? `${fired[0].name} ${fired[0].score?.toFixed(2) ?? ""}` : ""} />
+          <BadgeChip badge={request.badge} reply detail={fired[0] ? `${fired[0].name} ${fired[0].score?.toFixed(2) ?? ""}` : ""} blinded={blinded(request, live.requests) !== null} />
           {#if request.edited}<span class="edited">◆ edited · {request.edited.name || "behaviour"} · {request.edited.ops.length} op{request.edited.ops.length === 1 ? "" : "s"}</span>{/if}
           <span class="meta grow">{request.path} · <span class="mono">{request.prompt_tokens}</span> prompt and <span class="mono">{request.completion_tokens}</span> reply tokens · {request.status}{#if request.ms !== undefined}{" · "}<span class="mono">{latency(request.ms)}</span>{/if}</span>
         </div>
+        <Blinded request={request} />
 
         {#if problem}<p class="problem">{problem}</p>{/if}
         {#if missing}

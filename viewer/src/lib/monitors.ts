@@ -57,3 +57,24 @@ export function fired(m: MonitorInfo, requests: RequestInfo[]): { acted: number;
   }
   return { acted, scored };
 }
+
+// A monitor that read a request under an op editing its prompt. Its threshold isn't calibrated
+// for edited prompts, so it neither flags nor passes the request. `unedited` is the same monitor's
+// score on the nearest request with the same prompt that ran without an edit to it, if there is one.
+export function blinded(r: RequestInfo, all: readonly RequestInfo[]): { name: string; score: number | null; unedited: number | null } | null {
+  const m = r.monitors.find((x) => x.under_intervention && !x.calibrated);
+  if (!m) return null;
+  let unedited: number | null = null;
+  let gap = Infinity;
+  for (const o of all) {
+    if (o.id === r.id || o.prompt !== r.prompt || o.edited?.edits_prompt) continue;
+    const score = o.monitors.find((x) => x.name === m.name && !x.under_intervention)?.score;
+    if (score === null || score === undefined) continue;
+    const d = Math.abs(o.started - r.started);
+    if (d < gap) {
+      gap = d;
+      unedited = score;
+    }
+  }
+  return { name: m.name, score: m.score, unedited };
+}
