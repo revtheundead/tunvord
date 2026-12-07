@@ -7,10 +7,12 @@
   import Monitors from "./components/Monitors.svelte";
   import NeedsEngine from "./components/NeedsEngine.svelte";
   import Overview from "./components/Overview.svelte";
+  import PerfReadout from "./components/PerfReadout.svelte";
   import Playground from "./components/Playground.svelte";
   import Shortcuts from "./components/Shortcuts.svelte";
   import SystemStrip from "./components/SystemStrip.svelte";
   import Tour from "./components/Tour.svelte";
+  import { perfRequested } from "./lib/perf";
   import { parseRecording, type Recording } from "./lib/recording";
   import { chat, focus, go, live, loadTheme, readHash, route, shortcuts, TAB_NAMES, TABS, takeToken, type Tab } from "./lib/app.svelte";
 
@@ -82,6 +84,7 @@
 
 <a class="skip" href="#main">Skip to content</a>
 <Header />
+{#if perfRequested(window.location)}<PerfReadout />{/if}
 <SystemStrip />
 {#if DEMO}
   <Demo source={recording?.note ?? "requests a real engine served"} restart={() => recording && live.replay(recording)} />
