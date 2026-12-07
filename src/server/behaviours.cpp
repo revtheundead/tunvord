@@ -9,6 +9,7 @@
 #include <thread>
 #include <utility>
 
+#include "tunvord/intervene/control_vector.hpp"
 #include "tunvord/model/prompt.hpp"
 #include "tunvord/observe/observe.hpp"
 #include "tunvord/observe/safetensors.hpp"
@@ -606,7 +607,40 @@ std::expected<Json, ApiError> Behaviours::transplant_from(const Json& body) {
                 {"target_prompt_tokens", target->tokens.size()}};
 }
 
-std::expected<Json, ApiError> Behaviours::upload(std::string_view body, bool json) {
+// A behaviour file (safetensors with the manifest in its metadata), checked against the target.
+std::expected<intervene::Loaded, ApiError> Behaviours::load_file(std::string_view body) const {
+    if (body.size() > kMaxFileBytes) {
+        return bad("a behaviour file is at most 256 MiB");
+    }
+    auto parsed = observe::SafeTensors::parse(std::as_bytes(std::span(body)));
+    if (!parsed) {
+        return bad("not a behaviour file: " + parsed.error().message);
+    }
+    const auto meta = parsed->metadata.find(kMetadataKey);
+    if (meta == parsed->metadata.end() || meta->second.size() > intervene::kMaxManifestBytes) {
+        return bad("not a behaviour file: its metadata has no tunvord.behaviour manifest");
+    }
+    const Json manifest = Json::parse(meta->second, nullptr, false);
+    if (manifest.is_discarded()) {
+        return bad("the behaviour's manifest isn't valid JSON");
+    }
+    auto loaded = intervene::from_manifest(manifest, target_,
+                                           [&](std::string_view ref) -> std::optional<std::vector<float>> {
+                                               const auto t = parsed->tensors.find(ref);
+                                               if (t == parsed->tensors.end()) {
+                                                   return std::nullopt;
+                                               }
+                                               auto f = t->second.floats();
+                                               return f ? std::optional(std::move(*f)) : std::nullopt;
+                                           });
+    if (!loaded) {
+        return bad(loaded.error().message);
+    }
+    return std::move(*loaded);
+}
+
+std::expected<Json, ApiError> Behaviours::upload(std::string_view body, bool json,
+                                                 const VectorOptions& vector) {
     std::expected<intervene::Loaded, intervene::Error> loaded = std::unexpected(intervene::Error{});
     if (json) {
         const Json manifest = Json::parse(body, nullptr, false);
@@ -615,31 +649,20 @@ std::expected<Json, ApiError> Behaviours::upload(std::string_view body, bool jso
         }
         loaded =
             intervene::from_manifest(manifest, target_, [this](std::string_view ref) { return tensor(ref); });
+    } else if (body.starts_with("GGUF")) {
+        // A llama.cpp control vector, applied as llama.cpp applies it.
+        auto cv = intervene::read_control_vector(std::as_bytes(std::span(body)));
+        if (!cv) {
+            return bad(cv.error().message);
+        }
+        loaded = intervene::import_control_vector(*cv, vector.scale, vector.layers, target_,
+                                                  vector.name.empty() ? "control vector" : vector.name);
     } else {
-        if (body.size() > kMaxFileBytes) {
-            return bad("a behaviour file is at most 256 MiB");
+        auto file = load_file(body);
+        if (!file) {
+            return std::unexpected(file.error());
         }
-        auto parsed = observe::SafeTensors::parse(std::as_bytes(std::span(body)));
-        if (!parsed) {
-            return bad("not a behaviour file: " + parsed.error().message);
-        }
-        const auto meta = parsed->metadata.find(kMetadataKey);
-        if (meta == parsed->metadata.end() || meta->second.size() > intervene::kMaxManifestBytes) {
-            return bad("not a behaviour file: its metadata has no tunvord.behaviour manifest");
-        }
-        const Json manifest = Json::parse(meta->second, nullptr, false);
-        if (manifest.is_discarded()) {
-            return bad("the behaviour's manifest isn't valid JSON");
-        }
-        loaded = intervene::from_manifest(manifest, target_,
-                                          [&](std::string_view ref) -> std::optional<std::vector<float>> {
-                                              const auto t = parsed->tensors.find(ref);
-                                              if (t == parsed->tensors.end()) {
-                                                  return std::nullopt;
-                                              }
-                                              auto f = t->second.floats();
-                                              return f ? std::optional(std::move(*f)) : std::nullopt;
-                                          });
+        loaded = std::move(*file);
     }
     if (!loaded) {
         return bad(loaded.error().message);
@@ -659,6 +682,23 @@ std::expected<Json, ApiError> Behaviours::upload(std::string_view body, bool jso
         out["warnings"] = loaded->warnings;
     }
     return out;
+}
+
+std::expected<Behaviours::Vector, ApiError> Behaviours::control_vector(std::string_view sha256) const {
+    const auto file = download(sha256);
+    if (!file) {
+        return std::unexpected(
+            ApiError{404, "no behaviour with that sha256 here", {}, "invalid_request_error", {}});
+    }
+    auto loaded = load_file(*file);
+    if (!loaded) {
+        return std::unexpected(loaded.error());
+    }
+    auto out = intervene::export_control_vector(loaded->behaviour, target_, engine_.config().architecture);
+    if (!out) {
+        return bad(out.error().message);
+    }
+    return Vector{intervene::write_control_vector(out->vector), std::move(out->warnings)};
 }
 
 std::optional<std::string> Behaviours::download(std::string_view sha256) const {

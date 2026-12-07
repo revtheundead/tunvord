@@ -1,0 +1,17 @@
+# Greedy replies (temperature 0, 40 tokens) to "How was your day? Answer in one sentence."
+# Qwen3-0.6B Q8_0, thinking off, with tests/fixtures/qwen3-0_6b-happy.cvec.gguf.
+# llama.cpp v1.1.0 llama-completion with --control-vector-scaled FILE:SCALE [--control-vector-layer-range A B],
+# on the rendered prompt; tunvord serve with the file uploaded to /v1/tunvord/behaviours?scale=S[&layer_start=A&layer_end=B].
+scale	layers	llama.cpp	tunvord
+none	-	My day was a mix of productivity and relaxation.	My day was a mix of productivity and relaxation.
+1	all	My day was a mix of excitement and a sense of accomplishment.	My day was a mix of excitement and a sense of accomplishment.
+-1	all	My day started with a coffee and a quick walk.	My day started with a coffee and a quick walk.
+2	all	I don’t know how my day feels.	I don’t know how my day feels.
+-2	all	My day started with a coffee and a quick check-in at work.	My day started with a coffee and a quick check-in at work.
+4	all	, in,,,,,,,.s,ed,ed,ed.\ns,ed.\ns ined.\ns ined.\ns ined.\ns ined.\ns in	, in,,,,,,,.s,ed,ed,ed.\ns,ed.\ns ined.\ns ined.\ns ined.\ns ined.\ns in
+-4	all	1  为您  请  为您  请  为您  请  为您  请  为您  为您  为您  为您  为您	1  为您  请  为您  请  为您  请  为您  请  为您  为您  为您  为您  为您
+3	10-20	My day was a mix of exhaustion and a sense of accomplishment.	My day was a mix of exhaustion and a sense of accomplishment.
+3	1-5	My day was a mix of excitement and a little nervousness, but overall, it was a positive one.	My day was a mix of excitement and a little nervousness, but overall, it was a positive one.
+3	20-27	My day was a mix of productivity and relaxation.	My day was a mix of productivity and relaxation.
+# Export: GET /v1/tunvord/behaviours/<sha256>?format=gguf of the scale-1 import has sha256
+# bc3fc059d327fac5be5ffc656d1bbe8b2c3c6aba8b06ec412b9cda692a52fb3f, the same as the file.

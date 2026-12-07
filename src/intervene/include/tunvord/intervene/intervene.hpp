@@ -33,8 +33,9 @@ struct Error {
     std::string message;
 };
 
-// The part of a request a position belongs to. `generated` is thinking and answer together.
-enum class Segment : std::uint8_t { prompt, thinking, answer, generated };
+// The part of a request a position belongs to. `generated` is thinking and answer together; `all`
+// is every position, prompt included, counted from the first.
+enum class Segment : std::uint8_t { prompt, thinking, answer, generated, all };
 [[nodiscard]] std::string_view to_string(Segment segment) noexcept;
 [[nodiscard]] std::optional<Segment> parse_segment(std::string_view name) noexcept;
 
@@ -165,6 +166,23 @@ class TransplantOp final : public Op {
     Json about_;  // the source and target text, for people reading the file
 };
 
+// Op "vector": adds scale * vector to the residual stream after one layer. The vector is stored as
+// given, not normalised: it carries one layer of a llama.cpp control vector.
+class VectorOp final : public Op {
+  public:
+    VectorOp(std::size_t layer, std::vector<float> vector, float scale);
+    [[nodiscard]] std::string_view name() const noexcept override { return "vector"; }
+    [[nodiscard]] std::vector<HookSite> sites() const override;
+    void apply(const HookSite& at, std::size_t offset, std::span<float> values) const override;
+    [[nodiscard]] Json params() const override;
+    [[nodiscard]] std::map<std::string, std::vector<float>> tensors() const override;
+
+  private:
+    std::size_t layer_;
+    std::vector<float> vector_;
+    float scale_;
+};
+
 // Resolves a manifest's tensor reference that isn't inline (a string, such as "sha256:..."):
 // the values, or nothing if it's unknown.
 using TensorLookup = std::function<std::optional<std::vector<float>>(std::string_view ref)>;
@@ -201,7 +219,7 @@ struct Loaded {
 inline constexpr std::size_t kMaxOps = 64;
 inline constexpr std::size_t kMaxManifestBytes = 1 << 20;
 inline constexpr std::size_t kMaxFileBytes = 256U << 20;
-inline constexpr std::string_view kSchemaVersion = "1.0";
+inline constexpr std::string_view kSchemaVersion = "1.1";
 inline constexpr std::size_t kMaxNeurons = 4096;
 inline constexpr std::size_t kMaxTransplantRows = 512;
 

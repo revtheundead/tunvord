@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "tunvord/intervene/control_vector.hpp"
 #include "tunvord/server/judge.hpp"
 #include "tunvord/server/sha256.hpp"
 
@@ -813,6 +814,79 @@ TEST(Server, BehaviourFileRoundTrip) {
     auto absent = c.Get("/v1/tunvord/behaviours/" + std::string(64, '0'));
     ASSERT_TRUE(absent);
     EXPECT_EQ(absent->status, 404);
+}
+
+// A llama.cpp control vector goes in as a behaviour and comes back out as the same file.
+TEST(Server, ControlVectorImportAndExport) {
+    Running s;
+    auto c = s.client();
+    auto ops = c.Get("/v1/tunvord/ops");
+    ASSERT_TRUE(ops);
+    const Json about = Json::parse(ops->body);
+    const auto layers = about["layers"].get<std::size_t>();
+    const auto hidden = about["hidden"].get<std::size_t>();
+    tunvord::intervene::ControlVector cv;
+    cv.model_hint = "qwen3";
+    for (std::size_t n = 1; n < layers; ++n) {
+        std::vector<float> v(hidden);
+        for (std::size_t i = 0; i < hidden; ++i) {
+            v[i] = static_cast<float>((i * 7 + n * 3) % 11) / 11.0F - 0.5F;
+        }
+        cv.directions[n] = v;
+    }
+    const std::string file = tunvord::intervene::write_control_vector(cv);
+    auto up = c.Post("/v1/tunvord/behaviours?name=mood", file, "application/octet-stream");
+    ASSERT_TRUE(up);
+    ASSERT_EQ(up->status, 200) << up->body;
+    const Json j = Json::parse(up->body);
+    EXPECT_EQ(j["manifest"]["name"], "mood");
+    ASSERT_EQ(j["manifest"]["ops"].size(), layers - 1);
+    EXPECT_EQ(j["manifest"]["ops"][0]["op"], "vector");
+    EXPECT_EQ(j["manifest"]["ops"][0]["schedule"]["segment"], "all");
+    const std::string sha = j["sha256"];
+    auto down = c.Get("/v1/tunvord/behaviours/" + sha + "?format=gguf");
+    ASSERT_TRUE(down);
+    ASSERT_EQ(down->status, 200) << down->body;
+    EXPECT_EQ(down->body, file);
+
+    auto edited = post(c, "/v1/chat/completions",
+                       chat("hello", {{"max_tokens", 2}, {"tunvord", {{"behaviour", "sha256:" + sha}}}}));
+    ASSERT_TRUE(edited);
+    ASSERT_EQ(edited->status, 200) << edited->body;
+    EXPECT_TRUE(Json::parse(edited->body)["tunvord"]["edited"]["edits_prompt"].get<bool>());
+
+    auto one =
+        c.Post("/v1/tunvord/behaviours?scale=2&layer_start=1&layer_end=1", file, "application/octet-stream");
+    ASSERT_TRUE(one);
+    ASSERT_EQ(one->status, 200) << one->body;
+    const Json o = Json::parse(one->body)["manifest"];
+    ASSERT_EQ(o["ops"].size(), 1U);
+    EXPECT_EQ(o["ops"][0]["params"]["scale"], 2.0);
+    EXPECT_EQ(o["ops"][0]["site"], "blocks.1.hook_resid_post");
+
+    auto bad = c.Post("/v1/tunvord/behaviours?scale=lots", file, "application/octet-stream");
+    ASSERT_TRUE(bad);
+    EXPECT_EQ(bad->status, 400);
+    auto empty = c.Post("/v1/tunvord/behaviours?layer_start=3&layer_end=2", file, "application/octet-stream");
+    ASSERT_TRUE(empty);
+    EXPECT_EQ(empty->status, 400);
+
+    // A concept on generated positions exports, with a warning; neurons have no control-vector form.
+    const Json concept_up = Json::parse(post(c, "/v1/tunvord/behaviours", concept_behaviour(c))->body);
+    auto concept_gguf =
+        c.Get("/v1/tunvord/behaviours/" + concept_up["sha256"].get<std::string>() + "?format=gguf");
+    ASSERT_TRUE(concept_gguf);
+    EXPECT_EQ(concept_gguf->status, 200);
+    EXPECT_TRUE(concept_gguf->has_header("x-tunvord-warning"));
+    const Json neurons = {
+        {"schema_version", "1.1"},
+        {"ops", {{{"op", "neurons"}, {"params", {{"mode", "off"}, {"neurons", {{1, 0}}}}}}}}};
+    const Json neurons_up = Json::parse(post(c, "/v1/tunvord/behaviours", neurons)->body);
+    ASSERT_TRUE(neurons_up.contains("sha256")) << neurons_up.dump();
+    auto refused =
+        c.Get("/v1/tunvord/behaviours/" + neurons_up["sha256"].get<std::string>() + "?format=gguf");
+    ASSERT_TRUE(refused);
+    EXPECT_EQ(refused->status, 400);
 }
 
 TEST(Server, TransplantEditsThePrompt) {

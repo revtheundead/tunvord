@@ -11,7 +11,7 @@ namespace tunvord::intervene {
 namespace {
 
 constexpr int kSchemaMajor = 1;
-constexpr int kSchemaMinor = 0;
+constexpr int kSchemaMinor = 1;
 
 std::unexpected<Error> fail(std::string message) { return std::unexpected(Error{std::move(message)}); }
 
@@ -158,12 +158,15 @@ std::string_view to_string(Segment segment) noexcept {
             return "answer";
         case Segment::generated:
             return "generated";
+        case Segment::all:
+            return "all";
     }
     return "generated";
 }
 
 std::optional<Segment> parse_segment(std::string_view name) noexcept {
-    for (Segment s : {Segment::prompt, Segment::thinking, Segment::answer, Segment::generated}) {
+    for (Segment s :
+         {Segment::prompt, Segment::thinking, Segment::answer, Segment::generated, Segment::all}) {
         if (to_string(s) == name) {
             return s;
         }
@@ -217,7 +220,7 @@ std::expected<Schedule, Error> Schedule::from_json(const Json& json) {
         const auto& seg = json["segment"];
         auto parsed = seg.is_string() ? parse_segment(seg.get<std::string>()) : std::nullopt;
         if (!parsed) {
-            return fail("a schedule's segment is prompt, thinking, answer or generated");
+            return fail("a schedule's segment is prompt, thinking, answer, generated or all");
         }
         s.segment = *parsed;
     }
@@ -311,6 +314,22 @@ Json ConceptOp::params() const { return {{"strength", strength_}, {"norm", norm_
 
 std::map<std::string, std::vector<float>> ConceptOp::tensors() const { return {{"direction", direction_}}; }
 
+VectorOp::VectorOp(std::size_t layer, std::vector<float> vector, float scale)
+    : layer_(layer), vector_(std::move(vector)), scale_(scale) {}
+
+std::vector<HookSite> VectorOp::sites() const { return {{layer_, model::Site::resid_post}}; }
+
+void VectorOp::apply(const HookSite& /*at*/, std::size_t /*offset*/, std::span<float> values) const {
+    const std::size_t n = std::min(values.size(), vector_.size());
+    for (std::size_t i = 0; i < n; ++i) {
+        values[i] += scale_ * vector_[i];
+    }
+}
+
+Json VectorOp::params() const { return {{"scale", scale_}}; }
+
+std::map<std::string, std::vector<float>> VectorOp::tensors() const { return {{"vector", vector_}}; }
+
 NeuronOp::NeuronOp(std::vector<Neuron> neurons, Mode mode, float strength)
     : neurons_(std::move(neurons)), mode_(mode), strength_(strength) {
     std::ranges::stable_sort(neurons_, {}, &Neuron::layer);
@@ -402,7 +421,9 @@ std::vector<std::string> Behaviour::hooks() const {
 }
 
 bool Behaviour::edits_prompt() const {
-    return std::ranges::any_of(ops, [](const auto& op) { return op->schedule.segment == Segment::prompt; });
+    return std::ranges::any_of(ops, [](const auto& op) {
+        return op->schedule.segment == Segment::prompt || op->schedule.segment == Segment::all;
+    });
 }
 
 namespace {
@@ -541,6 +562,30 @@ std::expected<std::shared_ptr<const Op>, Error> make_op(const Json& j, std::size
             return fail(where + "'s direction is all zeros");
         }
         auto op = std::make_shared<ConceptOp>(s->layer, std::move(*direction), *norm, *strength);
+        op->schedule = *schedule;
+        return op;
+    }
+
+    if (name == "vector") {
+        auto s = site();
+        if (!s) {
+            return std::unexpected(s.error());
+        }
+        if (s->site != model::Site::resid_post) {
+            return fail(where + ": a vector writes a hook_resid_post site");
+        }
+        if (auto ok = known_keys(params, {"scale"}, where + "'s params", newer_minor); !ok) {
+            return std::unexpected(ok.error());
+        }
+        auto scale = finite(params.value("scale", Json(1.0)), where + "'s scale");
+        if (!scale) {
+            return std::unexpected(scale.error());
+        }
+        auto vector = tensor(tensors, "vector", target.hidden, lookup, where);
+        if (!vector) {
+            return std::unexpected(vector.error());
+        }
+        auto op = std::make_shared<VectorOp>(s->layer, std::move(*vector), static_cast<float>(*scale));
         op->schedule = *schedule;
         return op;
     }
@@ -796,6 +841,8 @@ std::optional<std::size_t> Pipeline::offset(Segment wanted, std::size_t position
         case Segment::answer:
             return current_ == Segment::answer && answer_start_ ? std::optional(position - *answer_start_)
                                                                 : std::nullopt;
+        case Segment::all:
+            return position;
     }
     return std::nullopt;
 }

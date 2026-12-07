@@ -6,9 +6,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
+#include <cmath>
 #include <ctime>
+#include <limits>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <thread>
 #include <utility>
@@ -474,11 +478,60 @@ void Server::Impl::op_routes(httplib::Server& on) {
     on.Post("/v1/tunvord/behaviours", [this, answer](const httplib::Request& req, httplib::Response& res) {
         const auto start = Clock::now();
         const bool json = req.get_header_value("Content-Type").starts_with("application/json");
-        answer(req, res, start, behaviours.upload(req.body, json));
+        // A control vector's scale and layer range, as llama.cpp's flags take them.
+        VectorOptions vector;
+        auto number = [&](const char* key, double low, double high) -> std::optional<double> {
+            if (!req.has_param(key)) {
+                return std::nullopt;
+            }
+            const std::string text = req.get_param_value(key);
+            double v = 0;
+            const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), v);
+            if (ec != std::errc() || ptr != text.data() + text.size() || !(v >= low && v <= high)) {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
+            return v;
+        };
+        const auto scale = number("scale", -1e6, 1e6);
+        const auto first = number("layer_start", 0, 4096);
+        const auto last = number("layer_end", 0, 4096);
+        if ((scale && std::isnan(*scale)) ||
+            (first && (std::isnan(*first) || *first != std::floor(*first))) ||
+            (last && (std::isnan(*last) || *last != std::floor(*last)))) {
+            answer(req, res, start,
+                   std::unexpected(ApiError{400,
+                                            "scale is a number; layer_start and layer_end are whole numbers",
+                                            {},
+                                            "invalid_request_error",
+                                            {}}));
+            return;
+        }
+        vector.scale = scale ? static_cast<float>(*scale) : 1.0F;
+        vector.layers.start = first ? static_cast<std::size_t>(*first) : 0;
+        vector.layers.end = last ? static_cast<std::size_t>(*last) : 0;
+        if (req.has_param("name")) {
+            vector.name = req.get_param_value("name").substr(0, 200);
+        }
+        answer(req, res, start, behaviours.upload(req.body, json, vector));
     });
     on.Get(R"(/v1/tunvord/behaviours/([0-9a-f]{64}))", [this](const httplib::Request& req,
                                                               httplib::Response& res) {
         const auto start = Clock::now();
+        if (req.get_param_value("format") == "gguf") {
+            auto cv = behaviours.control_vector(req.matches[1].str());
+            if (!cv) {
+                send_error(res, cv.error());
+            } else {
+                for (const auto& w : cv->warnings) {
+                    res.headers.emplace("x-tunvord-warning", w);
+                }
+                res.set_header("Content-Disposition", "attachment; filename=\"behaviour-" +
+                                                          req.matches[1].str().substr(0, 12) + ".gguf\"");
+                res.set_content(cv->bytes, "application/octet-stream");
+            }
+            log_request(req, res, start);
+            return;
+        }
         const auto file = behaviours.download(req.matches[1].str());
         if (!file) {
             send_error(res, {404, "no behaviour with that sha256 here", {}, "invalid_request_error", {}});

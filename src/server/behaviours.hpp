@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "tunvord/intervene/control_vector.hpp"
 #include "tunvord/intervene/intervene.hpp"
 #include "tunvord/runtime/engine.hpp"
 #include "tunvord/server/api.hpp"
@@ -31,6 +32,14 @@ struct Resolved {
     bool edits_prompt = false;
 };
 
+// How a llama.cpp control vector is applied: its scale and layer range, as llama.cpp's
+// --control-vector-scaled and --control-vector-layer-range take them.
+struct VectorOptions {
+    float scale = 1.0F;
+    intervene::LayerRange layers;
+    std::string name;
+};
+
 class Behaviours {
   public:
     Behaviours(runtime::Engine& engine, bool default_thinking);
@@ -44,11 +53,19 @@ class Behaviours {
     // POST /v1/tunvord/transplants: {source, messages, layer?, source_span?, target_span?,
     // enable_thinking?} to the source rows and the alignment.
     [[nodiscard]] std::expected<Json, ApiError> transplant_from(const Json& body);
-    // POST /v1/tunvord/behaviours: a behaviour file (safetensors) or a manifest (JSON). Stored;
-    // the answer is its sha256 and manifest.
-    [[nodiscard]] std::expected<Json, ApiError> upload(std::string_view body, bool json);
+    // POST /v1/tunvord/behaviours: a behaviour file (safetensors), a manifest (JSON) or a llama.cpp
+    // control vector (GGUF). Stored; the answer is its sha256 and manifest.
+    [[nodiscard]] std::expected<Json, ApiError> upload(std::string_view body, bool json,
+                                                       const VectorOptions& vector = {});
     // GET /v1/tunvord/behaviours/{sha256}: the file.
     [[nodiscard]] std::optional<std::string> download(std::string_view sha256) const;
+    // GET /v1/tunvord/behaviours/{sha256}?format=gguf: the same behaviour as a llama.cpp control
+    // vector, when it has that form, with what llama.cpp would apply differently.
+    struct Vector {
+        std::string bytes;
+        std::vector<std::string> warnings;
+    };
+    [[nodiscard]] std::expected<Vector, ApiError> control_vector(std::string_view sha256) const;
     // GET /v1/tunvord/ops: the model, its sites, the ops and their defaults.
     [[nodiscard]] Json about() const;
 
@@ -56,6 +73,7 @@ class Behaviours {
     [[nodiscard]] const intervene::Target& target() const noexcept { return target_; }
 
   private:
+    [[nodiscard]] std::expected<intervene::Loaded, ApiError> load_file(std::string_view body) const;
     // Bounded stores, oldest out first.
     std::string put_tensor(std::vector<float> values);
     [[nodiscard]] std::optional<std::vector<float>> tensor(std::string_view ref) const;

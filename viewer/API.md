@@ -103,11 +103,12 @@ A **behaviour** is a list of ops that edit the model's activations while it runs
 | `concept` | `blocks.L.hook_resid_post` | adds `strength` × `norm` × a unit `direction` |
 | `neurons` | `mlp.hook_post` (each neuron names its layer) | `off`, `clamp`, `amplify` or `add` (`x += strength` × the neuron's `delta`) |
 | `transplant` | `blocks.L.hook_resid_post` | over prompt rows `begin` to `begin + rows`, blends towards `source` rows by `alpha` |
+| `vector` | `blocks.L.hook_resid_post` | adds `scale` × a `vector` as given (one layer of a control vector) |
 
-Each op takes an optional `schedule`: a `segment` (`prompt`, `thinking`, `answer` or `generated`) and a `fraction` of its positions, chosen by `seed`. A manifest:
+Each op takes an optional `schedule`: a `segment` (`prompt`, `thinking`, `answer`, `generated`, or `all` for every position) and a `fraction` of its positions, chosen by `seed`. Behaviour schema 1.1 added the `vector` op and the `all` segment. A manifest:
 
 ```json
-{"schema_version": "1.0", "name": "sea", "base_model": "Qwen3-1.7B",
+{"schema_version": "1.1", "name": "sea", "base_model": "Qwen3-1.7B",
  "ops": [{"op": "concept", "site": "blocks.14.hook_resid_post",
           "params": {"strength": 0.27, "norm": 41.5},
           "tensors": {"direction": "sha256:..."}}]}
@@ -120,8 +121,10 @@ A tensor is a list of numbers, or the `sha256:` reference one of the endpoints b
 | `GET /v1/tunvord/ops` | the model's `base_model`, `layers`, `hidden`, `ffn`, and each op's `defaults`, with the model they were measured on |
 | `POST /v1/tunvord/concepts` | from `examples` and contrasting `twins` (and an optional `layer`): the `direction` (a reference), `norm`, `site`, and the 100 `neurons` that differ most, as `[layer, index, delta, z]` |
 | `POST /v1/tunvord/transplants` | from a `source` prompt and the target's `messages` (and optional `layer`, `source_span`, `target_span`): `begin`, `rows`, `source` (a reference), both prompts' tokens and the `links` between them. Without spans it takes the words that differ |
-| `POST /v1/tunvord/behaviours` | stores a manifest (`application/json`) or a behaviour file, and returns its `sha256` and manifest |
-| `GET /v1/tunvord/behaviours/<sha256>` | the stored file: safetensors, with the manifest under the `tunvord.behaviour` metadata key |
+| `POST /v1/tunvord/behaviours` | stores a manifest (`application/json`), a behaviour file or a llama.cpp control vector (GGUF), and returns its `sha256` and manifest. A control vector becomes one `vector` op per layer on `all` positions, as llama.cpp applies it; the optional query parameters `scale`, `layer_start` and `layer_end` mean what `--control-vector-scaled` and `--control-vector-layer-range` mean there, and `name` names it |
+| `GET /v1/tunvord/behaviours/<sha256>` | the stored file: safetensors, with the manifest under the `tunvord.behaviour` metadata key. With `?format=gguf`, the behaviour as a llama.cpp control vector: per layer, the sum of what its `vector` and `concept` ops add. Other ops are refused with a 400, and an op that covers fewer positions than llama.cpp would is kept with an `x-tunvord-warning` header |
+
+**Control vectors** follow llama.cpp: `direction.N` is added after layer N (counted from 0) for 1 ≤ N ≤ n_layer − 1, `direction.0` is refused, and `direction.<n_layer>` is read but never applied. A file made by llama.cpp's `cvector-generator` comes back byte for byte from an import and export at scale 1.
 
 ## Examples
 
