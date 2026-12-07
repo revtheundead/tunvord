@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Chat from "./components/Chat.svelte";
   import Header from "./components/Header.svelte";
   import Inspect from "./components/Inspect.svelte";
   import Overview from "./components/Overview.svelte";
@@ -32,6 +33,8 @@
 <main id="main" tabindex="-1">
   {#if route.tab === "overview"}
     <Overview />
+  {:else if route.tab === "chat"}
+    <Chat />
   {:else if route.tab === "playground"}
     <Playground />
   {:else if route.tab === "inspect"}
