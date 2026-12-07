@@ -106,7 +106,7 @@ struct Server::Impl {
           oversight(std::move(v)),
           model_id(options.model_alias.empty() ? e.name() : options.model_alias),
           hub(std::move(h)),
-          behaviours(e, options.default_thinking) {
+          behaviours(e, options.default_thinking, options.concept_cache, options.model_file) {
         if (oversight.policy) {
             policy_sha256 = sha256_text(oversight.policy->text);
             if (oversight.policy->judge) {
@@ -465,11 +465,41 @@ void Server::Impl::op_routes(httplib::Server& on) {
     on.Get("/v1/tunvord/ops", [this, answer](const httplib::Request& req, httplib::Response& res) {
         answer(req, res, Clock::now(), behaviours.about());
     });
-    on.Post("/v1/tunvord/concepts",
-            [this, answer, body_json](const httplib::Request& req, httplib::Response& res) {
-                const auto start = Clock::now();
-                answer(req, res, start, behaviours.concept_from(body_json(req)));
+    on.Post("/v1/tunvord/concepts", [this, answer, body_json](const httplib::Request& req,
+                                                              httplib::Response& res) {
+        const auto start = Clock::now();
+        if (!req.has_param("progress")) {
+            answer(req, res, start, behaviours.concept_from(body_json(req)));
+            return;
+        }
+        // ?progress=1: server-sent events, a `progress` event per sentence read, then
+        // `result` (the same JSON as without it) or `error`.
+        res.set_header("Cache-Control", "no-cache");
+        res.set_header("X-Accel-Buffering", "no");
+        auto body = std::make_shared<Json>(body_json(req));
+        res.set_chunked_content_provider(
+            "text/event-stream", [this, body](std::size_t, httplib::DataSink& sink) {
+                bool open = true;
+                const auto result = behaviours.concept_from(*body, [&](std::size_t done, std::size_t of) {
+                    open = open &&
+                           write(sink,
+                                 "event: progress\ndata: " + dump(Json{{"done", done}, {"of", of}}) + "\n\n");
+                });
+                if (open) {
+                    if (result) {
+                        (void)write(sink, "event: result\ndata: " + dump(*result) + "\n\n");
+                    } else {
+                        (void)write(sink, "event: error\ndata: " +
+                                              dump(Json{{"message", result.error().message},
+                                                        {"param", result.error().param}}) +
+                                              "\n\n");
+                    }
+                }
+                sink.done();
+                return true;
             });
+        log_request(req, res, start);
+    });
     on.Post("/v1/tunvord/transplants",
             [this, answer, body_json](const httplib::Request& req, httplib::Response& res) {
                 const auto start = Clock::now();

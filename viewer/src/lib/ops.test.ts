@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editsPrompt, firstDifference, manifest, OCEAN, parseChunk, type Op } from "./ops";
+import { editsPrompt, firstDifference, manifest, OCEAN, parseChunk, wordAt, type Op } from "./ops";
 
 const concept: Op = { kind: "concept", id: 1, on: true, concept: OCEAN, layer: 14, scope: "generated", strength: 0.27, direction: "sha256:ab", norm: 41.5 };
 const neurons: Op = {
@@ -83,5 +83,16 @@ describe("firstDifference", () => {
   it("finds where two replies part, or null if one continues the other", () => {
     expect(firstDifference("The street was busy", "The street was a sea")).toBe(15);
     expect(firstDifference("Same", "Same, and more")).toBeNull();
+  });
+  it("widens the difference to its whole word", () => {
+    const edited = "The street was a sea of waves";
+    expect(wordAt(edited, 15)).toEqual([15, 16]);
+    expect(wordAt("The street was busier", 18)).toEqual([15, 21]);
+    expect(wordAt("one, two", 3)).toEqual([0, 3]);
+    expect(wordAt("one,  two", 4)).toEqual([4, 5]);
+    const shorter = "The city street was a vibrant tapestry";
+    const at = firstDifference("The city street was alive with the hum", shorter);
+    expect(at).toBe(21);
+    expect(wordAt(shorter, at ?? 0)).toEqual([20, 21]);
   });
 });

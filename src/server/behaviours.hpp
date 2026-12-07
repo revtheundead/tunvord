@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
+#include <functional>
+#include <future>
 #include <list>
 #include <map>
 #include <memory>
@@ -42,14 +45,20 @@ struct VectorOptions {
 
 class Behaviours {
   public:
-    Behaviours(runtime::Engine& engine, bool default_thinking);
+    // `concept_cache`, when not empty, is a directory where built concepts are kept per model file
+    // (by its SHA-256), so a restart doesn't rebuild them. If the engine doesn't know the file's
+    // hash, `model_file` is hashed in the background.
+    Behaviours(runtime::Engine& engine, bool default_thinking, std::filesystem::path concept_cache = {},
+               const std::filesystem::path& model_file = {});
 
     // A request's tunvord.behaviour: a manifest (tensors inline or by "sha256:...") or the sha256
     // of a behaviour file the server holds.
     [[nodiscard]] std::expected<Resolved, ApiError> resolve(const Json& behaviour) const;
 
     // POST /v1/tunvord/concepts: {examples, twins, layer?} to a direction and a neuron ranking.
-    [[nodiscard]] std::expected<Json, ApiError> concept_from(const Json& body);
+    // `progress`, if given, hears (sentences done, sentences in all) as each one is read.
+    using Progress = std::function<void(std::size_t done, std::size_t of)>;
+    [[nodiscard]] std::expected<Json, ApiError> concept_from(const Json& body, const Progress& progress = {});
     // POST /v1/tunvord/transplants: {source, messages, layer?, source_span?, target_span?,
     // enable_thinking?} to the source rows and the alignment.
     [[nodiscard]] std::expected<Json, ApiError> transplant_from(const Json& body);
@@ -91,6 +100,10 @@ class Behaviours {
     std::list<std::string> file_order_;
     std::size_t file_bytes_ = 0;
     std::map<std::string, Json, std::less<>> concepts_;  // by examples, twins and layer
+    // The cache's folder for this model file: empty when there is none.
+    [[nodiscard]] std::filesystem::path concept_dir() const;
+    std::filesystem::path concept_cache_;   // empty: kept in memory only
+    std::shared_future<std::string> hash_;  // the model file's SHA-256, or "" if it couldn't be read
 };
 
 }  // namespace tunvord::server

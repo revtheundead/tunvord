@@ -46,6 +46,8 @@ struct ServerOptions {
     std::chrono::seconds drain_timeout{30};
     std::chrono::milliseconds heartbeat{15'000};
     std::size_t max_body_bytes = std::size_t{16} << 20U;
+    std::string concept_cache;  // where built concepts are kept per model file; empty: memory only
+    std::string model_file;     // the served file, hashed for the concept cache if the engine hasn't
 };
 
 // The monitors' actions and the audit log. Without a policy no monitor acts; without a log nothing

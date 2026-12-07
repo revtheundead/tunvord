@@ -737,6 +737,50 @@ Json concept_behaviour(httplib::Client& c) {
                {"tensors", {{"direction", j["direction"]}}}}}}};
 }
 
+// A concept build streams its progress when asked, and a server started again on the same model
+// file finds it in the cache: the same direction, without reading the sentences again.
+TEST(Server, ConceptsStreamProgressAndComeBackFromTheCache) {
+    const fs::path dir =
+        fs::temp_directory_path() /
+        ("tunvord-concepts-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::remove_all(dir);
+    tunvord::server::ServerOptions so;
+    so.concept_cache = dir.string();
+    tunvord::runtime::EngineOptions eo;
+    eo.model_sha256 = "model-sha";
+    const Json body = {{"examples", {"the sea is wide and blue", "waves break on the shore"}},
+                       {"twins", {"the desk is wide and brown", "papers fall on the floor"}}};
+    std::string first_direction;
+    {
+        Running s(so, eo);
+        auto c = s.client();
+        auto r = c.Post("/v1/tunvord/concepts?progress=1", body.dump(), "application/json");
+        ASSERT_TRUE(r);
+        ASSERT_EQ(r->status, 200);
+        EXPECT_EQ(r->get_header_value("Content-Type"), "text/event-stream");
+        EXPECT_NE(r->body.find(R"(data: {"done":0,"of":4})"), std::string::npos) << r->body;
+        EXPECT_NE(r->body.find(R"(data: {"done":4,"of":4})"), std::string::npos) << r->body;
+        const auto at = r->body.find("event: result\ndata: ");
+        ASSERT_NE(at, std::string::npos) << r->body;
+        const Json result = Json::parse(r->body.substr(at + 20, r->body.find("\n\n", at) - at - 20));
+        EXPECT_FALSE(result["cached"].get<bool>());
+        first_direction = result["direction"];
+    }
+    EXPECT_TRUE(fs::exists(dir / "model-sha"));
+    {
+        Running s(so, eo);
+        auto c = s.client();
+        auto r = post(c, "/v1/tunvord/concepts", body);
+        ASSERT_TRUE(r);
+        ASSERT_EQ(r->status, 200) << r->body;
+        const Json result = Json::parse(r->body);
+        EXPECT_TRUE(result["cached"].get<bool>());
+        EXPECT_EQ(result["direction"], first_direction);
+        EXPECT_FALSE(result["neurons"].empty());
+    }
+    fs::remove_all(dir);
+}
+
 TEST(Server, BehaviourMarksTheReplyEdited) {
     Running s;
     auto c = s.client();

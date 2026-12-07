@@ -58,6 +58,17 @@ fs::path labels_file() {
     return fs::path("tunvord-labels.jsonl");
 }
 
+// Where built concepts are kept unless --concept-cache says: the user's cache directory.
+fs::path concept_cache_dir() {
+    if (const char* cache = std::getenv("XDG_CACHE_HOME"); cache != nullptr && *cache != '\0') {
+        return fs::path(cache) / "tunvord" / "concepts";
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        return fs::path(home) / ".cache" / "tunvord" / "concepts";
+    }
+    return {};
+}
+
 constexpr std::string_view kServeHelp = R"(Usage: tunvord serve --model FILE.gguf [options]
 
 Serves the model over an OpenAI-compatible HTTP API.
@@ -79,6 +90,10 @@ Serves the model over an OpenAI-compatible HTTP API.
   --no-observe             no viewer listener. On localhost, any local process can read the stream
   --labels FILE            where Inspect's false-alarm and missed-attack labels go (default
                            $XDG_STATE_HOME/tunvord/labels.jsonl, else ~/.local/state/tunvord/)
+  --concept-cache DIR      where the Playground's built concepts are kept, per model file, so a
+                           restart doesn't rebuild them (default $XDG_CACHE_HOME/tunvord/concepts,
+                           else ~/.cache/tunvord/concepts)
+  --no-concept-cache       keep built concepts in memory only
   --thinking on|off        whether thinking is on when a request doesn't say (default off)
   --reasoning-field NAME   reasoning_content (default) or reasoning
   --ctx-size N             positions per request, prompt plus reply (default 4096, or less
@@ -182,7 +197,8 @@ std::vector<std::string> lan_addresses() {
 
 int serve(std::span<const std::string_view> args) {
     static const std::vector<std::string> kSwitches = {
-        "--insecure-no-auth", "--help", "--verify", "--audit-prompts", "--audit-no-text", "--no-observe"};
+        "--insecure-no-auth", "--help",       "--verify",          "--audit-prompts",
+        "--audit-no-text",    "--no-observe", "--no-concept-cache"};
     static const std::vector<std::string> kValued = {"--model",
                                                      "--alias",
                                                      "--host",
@@ -209,7 +225,8 @@ int serve(std::span<const std::string_view> args) {
                                                      "--monitors",
                                                      "--audit-dir",
                                                      "--observe-listen",
-                                                     "--labels"};
+                                                     "--labels",
+                                                     "--concept-cache"};
     auto parsed = parse_flags(args, kSwitches, kValued);
     if (!parsed) {
         return usage_error(parsed.error());
@@ -317,6 +334,13 @@ int serve(std::span<const std::string_view> args) {
     }
     so.host = flags.get("--host").value_or("127.0.0.1");
     so.model_alias = flags.get("--alias").value_or("");
+    if (flags.has("--no-concept-cache") && flags.get("--concept-cache")) {
+        return usage_error("--concept-cache and --no-concept-cache can't be used together");
+    }
+    if (!flags.has("--no-concept-cache")) {
+        so.concept_cache = flags.get("--concept-cache").value_or(concept_cache_dir().string());
+    }
+    so.model_file = model_file;
     so.insecure_no_auth = flags.has("--insecure-no-auth");
     if (auto v = flags.get("--thinking")) {
         if (*v != "on" && *v != "off") {

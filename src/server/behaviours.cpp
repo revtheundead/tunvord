@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <numeric>
 #include <optional>
 #include <thread>
@@ -343,12 +345,43 @@ Json pieces(const Marked& m) {
     return list;
 }
 
+// A file's SHA-256, or "" if it can't be read for any reason: then nothing is cached.
+std::string hash_or_empty(const std::filesystem::path& file) {
+    try {
+        return sha256_file(file).value_or("");
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 }  // namespace
 
-Behaviours::Behaviours(runtime::Engine& engine, bool default_thinking)
-    : engine_(engine), default_thinking_(default_thinking) {
+Behaviours::Behaviours(runtime::Engine& engine, bool default_thinking, std::filesystem::path concept_cache,
+                       const std::filesystem::path& model_file)
+    : engine_(engine), default_thinking_(default_thinking), concept_cache_(std::move(concept_cache)) {
     const auto& c = engine.config();
     target_ = {engine.base_model(), engine.options().model_sha256, c.layers, c.hidden, c.ffn};
+    // A cache entry is tied to its model file by the file's hash. Without one, nothing is kept.
+    if (concept_cache_.empty()) {
+        return;
+    }
+    if (!target_.model_sha256.empty()) {
+        std::promise<std::string> known;
+        known.set_value(target_.model_sha256);
+        hash_ = known.get_future().share();
+    } else if (!model_file.empty()) {
+        hash_ = std::async(std::launch::async, hash_or_empty, model_file).share();
+    } else {
+        concept_cache_.clear();
+    }
+}
+
+std::filesystem::path Behaviours::concept_dir() const {
+    if (concept_cache_.empty() || !hash_.valid()) {
+        return {};
+    }
+    const std::string& hash = hash_.get();
+    return hash.empty() ? std::filesystem::path() : concept_cache_ / hash;
 }
 
 std::string Behaviours::put_tensor(std::vector<float> values) {
@@ -452,7 +485,7 @@ std::expected<Resolved, ApiError> Behaviours::resolve(const Json& behaviour) con
     return r;
 }
 
-std::expected<Json, ApiError> Behaviours::concept_from(const Json& body) {
+std::expected<Json, ApiError> Behaviours::concept_from(const Json& body, const Progress& progress) {
     const auto start = std::chrono::steady_clock::now();
     if (!body.is_object()) {
         return bad("the body must be a JSON object");
@@ -476,6 +509,34 @@ std::expected<Json, ApiError> Behaviours::concept_from(const Json& body) {
         if (const auto it = concepts_.find(key); it != concepts_.end()) {
             return it->second;
         }
+    }
+    // A concept built before, on this model file: its direction goes back in the tensor store.
+    const std::filesystem::path folder = concept_dir();
+    const std::filesystem::path cached = folder.empty() ? folder : folder / (sha256_text(key) + ".json");
+    if (!cached.empty()) {
+        std::ifstream in(cached, std::ios::binary);
+        Json saved = in ? Json::parse(in, nullptr, /*allow_exceptions=*/false) : Json();
+        if (saved.is_object() && saved.contains("direction_values") && saved["direction_values"].is_array() &&
+            saved["direction_values"].size() == c.hidden) {
+            std::vector<float> values = saved["direction_values"].get<std::vector<float>>();
+            saved.erase("direction_values");
+            saved["direction"] = put_tensor(std::move(values));
+            saved["cached"] = true;
+            saved["ms"] = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now() - start)
+                              .count();
+            if (progress) {
+                progress(examples->size() + twins->size(), examples->size() + twins->size());
+            }
+            const std::scoped_lock lock(mutex_);
+            concepts_[key] = saved;
+            return saved;
+        }
+    }
+    const std::size_t total = examples->size() + twins->size();
+    std::size_t done = 0;
+    if (progress) {
+        progress(0, total);
     }
 
     std::vector<double> direction(c.hidden, 0);
@@ -511,9 +572,13 @@ std::expected<Json, ApiError> Behaviours::concept_from(const Json& body) {
             }
             norms.insert(norms.end(), pooled->norms.begin(), pooled->norms.end());
             (side == 0 ? neurons_pos : neurons_neg).add(means->mean());
+            if (progress) {
+                progress(++done, total);
+            }
         }
     }
     std::vector<float> d(direction.begin(), direction.end());
+    const std::vector<float> kept = cached.empty() ? std::vector<float>() : d;
     double length = 0;
     for (double v : direction) {
         length += v * v;
@@ -549,8 +614,27 @@ std::expected<Json, ApiError> Behaviours::concept_from(const Json& body) {
         {"twins", twins->size()},
         {"examples_sha256", sha256_text(key)},
         {"neurons", neurons},
+        {"cached", false},
         {"ms", std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start)
                    .count()}};
+    if (!cached.empty()) {
+        // Best effort: a cache that can't be written only means the next start builds it again.
+        Json saved = out;
+        saved.erase("direction");
+        saved.erase("ms");
+        saved.erase("cached");
+        saved["direction_values"] = kept;
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+        const auto partial = cached.string() + ".part";
+        if (std::ofstream f(partial, std::ios::binary | std::ios::trunc); f) {
+            f << saved.dump();
+            f.close();
+            if (f) {
+                std::filesystem::rename(partial, cached, ec);
+            }
+        }
+    }
     const std::scoped_lock lock(mutex_);
     concepts_[key] = out;
     return out;

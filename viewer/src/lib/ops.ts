@@ -251,6 +251,19 @@ export function parseChunk(data: string): Chunk | null {
   return { text: content, tunvord, finish, error: null };
 }
 
+// The word holding a character offset, as [begin, end): what the Playground highlights. An offset
+// just after a word means that word differs ("a vibrant" against "alive"), so it is that word.
+export function wordAt(text: string, at: number): [number, number] {
+  const word = /[\p{L}\p{N}'’-]/u;
+  if (!word.test(text[at] ?? "") && at > 0 && word.test(text[at - 1] ?? "")) --at;
+  let begin = at;
+  let end = at + 1;
+  if (!word.test(text[at] ?? "")) return [at, Math.min(end, text.length)];
+  while (begin > 0 && word.test(text[begin - 1] ?? "")) --begin;
+  while (end < text.length && word.test(text[end] ?? "")) ++end;
+  return [begin, end];
+}
+
 // Where two replies first differ, as a character offset, or null if one is a prefix of the other.
 export function firstDifference(a: string, b: string): number | null {
   const n = Math.min(a.length, b.length);

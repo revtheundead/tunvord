@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { live, playground as pg } from "../lib/app.svelte";
   import type { Zones } from "../lib/playground.svelte";
-  import { describe, editsPrompt, firstDifference, OCEAN, PROMPTS, type Op } from "../lib/ops";
+  import { describe, editsPrompt, firstDifference, OCEAN, PROMPTS, wordAt, type Op } from "../lib/ops";
   import BadgeChip from "./BadgeChip.svelte";
 
   onMount(() => void pg.start());
@@ -11,6 +11,11 @@
   const current = $derived(pg.op(pg.selected));
   const onCount = $derived(pg.ops.filter((o) => o.on).length);
   const promptEdited = $derived(editsPrompt(pg.ops));
+  // Whether the served model is smaller than the smallest size an op is known to work on.
+  function smallerThan(model: string, from: string | null): boolean {
+    const size = (name: string | null) => Number(/(\d+(?:\.\d+)?)B$/.exec(name ?? "")?.[1] ?? NaN);
+    return from !== null && size(model) < size(from);
+  }
   const diff = $derived(pg.edited.state === "done" || pg.edited.state === "streaming" ? firstDifference(pg.unedited.text, pg.edited.text) : null);
   const measuredHere = $derived(about?.defaults.measured_here ?? false);
   const NAMES: Record<Op["kind"], string> = { concept: "Concept", neurons: "Neurons", transplant: "Transplant" };
@@ -116,7 +121,7 @@
           <li class:sel={pg.selected === op.id} class:off={!op.on}>
             <button class="pick" onclick={() => (pg.selected = op.id)} onkeydown={(e) => keymove(e, op)} aria-current={pg.selected === op.id}>
               <span class="grip" aria-hidden="true">⋮⋮</span>
-              <span class="what"><b>{NAMES[op.kind]}</b>{op.kind !== "transplant" ? ` · ${op.concept.name}` : ""}<br /><span class="meta mono">{describe(op)}</span></span>
+              <span class="what"><span class="name"><b>{NAMES[op.kind]}</b>{op.kind !== "transplant" ? ` · ${op.concept.name}` : ""}</span><span class="meta mono">{#each describe(op).split(" · ") as part, j (j)}{#if j > 0}{" "}{/if}<span class="part">{j > 0 ? "· " : ""}{part}</span>{/each}</span></span>
             </button>
             <span class="tools">
               <button class="icon" aria-label="Move {NAMES[op.kind]} up" disabled={i === 0} onclick={() => pg.move(op.id, -1)}>↑</button>
@@ -145,7 +150,7 @@
         <div class="row">
           <p class="label grow">{current.kind === "concept" ? "Concept slider" : current.kind === "neurons" ? "Neurons" : "Thought transplant"} · op <span class="mono">{pg.ops.indexOf(current) + 1}</span> of <span class="mono">{pg.ops.length}</span></p>
           <span class="meta">
-            {#if current.kind === "transplant"}works from Qwen3-1.7B{#if about.base_model !== "Qwen3-1.7B" && about.base_model !== "Qwen3-4B"}; this is {about.base_model}, so it may do little{/if}{:else}smallest working size not yet determined{/if}
+            works from: {about.smallest_size[current.kind] ?? "not yet measured"}{#if smallerThan(about.base_model, about.smallest_size[current.kind])}; this is {about.base_model}, so it may do little{/if}
           </span>
         </div>
 
@@ -258,6 +263,7 @@
           {/if}
         {/if}
         {#if pg.busy}<p class="busy" role="status">{pg.busy}</p>{/if}
+        {#if pg.building}<progress class="build" max={pg.building.of} value={pg.building.done} aria-label="Concept build progress"></progress>{/if}
       {/if}
     </section>
   </div>
@@ -341,9 +347,14 @@
     {:else if r.state === "waiting"}
       <p class="quiet">Generating…</p>
     {:else}
-      <p class="said">{#if at !== null && at < r.text.length}{r.text.slice(0, at)}<mark class="diff">{r.text.slice(at, at + 1)}</mark>{r.text.slice(at + 1)}{:else}{r.text}{/if}</p>
+      {#if at !== null && at < r.text.length}
+        {@const [b, e] = wordAt(r.text, at)}
+        <p class="said">{r.text.slice(0, b)}<mark class="diff" title="first difference from the unedited reply">{r.text.slice(b, e)}</mark>{r.text.slice(e)}</p>
+      {:else}
+        <p class="said">{r.text}</p>
+      {/if}
       <p class="meta">
-        {r.state === "streaming" ? "streaming" : r.preview ? "preview" : "full reply"} · <span class="mono">{r.tokens} tokens</span>{#if at !== null && title.startsWith("◆")}{" · first difference marked"}{/if}{#if r.edited}{" · "}<span class="mono">{String(r.edited.behaviour_sha256 ?? "").slice(0, 12)}</span>{/if}
+        {r.state === "streaming" ? "streaming" : r.preview ? "preview" : "full reply"} · <span class="mono">{r.tokens} tokens</span>{#if at !== null && title.startsWith("◆")}{" · first difference marked"}{/if}{#if r.edited}{" · behaviour "}<span class="mono" title="the behaviour's SHA-256, first 12 digits">{String(r.edited.behaviour_sha256 ?? "").slice(0, 12)}</span>{/if}
       </p>
     {/if}
   </div>
@@ -431,6 +442,11 @@
     color: var(--ink);
     font-size: 13px;
   }
+  .build {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--accent);
+  }
   .busy {
     margin: 0;
     font-size: 12px;
@@ -467,6 +483,7 @@
   }
   .list li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     border: 1px solid var(--line);
@@ -485,7 +502,7 @@
     display: flex;
     gap: 8px;
     align-items: center;
-    flex: 1;
+    flex: 1 1 150px;
     min-width: 0;
     cursor: pointer;
     font-size: 13px;
@@ -500,11 +517,24 @@
   }
   .what {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .what .name,
+  .what .part {
+    white-space: nowrap;
+  }
+  .what .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .tools {
     display: flex;
     align-items: center;
     gap: 2px;
+    flex: none;
+    margin-left: auto;
   }
   .icon {
     width: 28px;
@@ -706,9 +736,12 @@
     overflow-wrap: anywhere;
   }
   .diff {
-    background: transparent;
+    background: color-mix(in srgb, var(--blue) 30%, transparent);
     color: inherit;
-    border-bottom: 2px solid var(--blue);
+    font-weight: 600;
+    border-radius: 3px;
+    padding: 1px 4px;
+    box-shadow: inset 0 -3px 0 var(--blue);
   }
   @media (max-width: 900px) {
     .work,

@@ -62,6 +62,37 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return j as T;
 }
 
+// POST /v1/tunvord/concepts?progress=1: calls `onProgress` as each sentence is read, then
+// returns the concept. The server keeps built concepts per model file, so a second build is quick.
+export async function buildConcept<T>(body: unknown, onProgress: (done: number, of: number) => void): Promise<T> {
+  const r = await fetch("/v1/tunvord/concepts?progress=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok || !r.body) {
+    const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    const e = j.error as Record<string, unknown> | undefined;
+    throw new Error(typeof e?.message === "string" ? e.message : `the engine answered ${r.status}`);
+  }
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decoder.decode(value, { stream: true });
+    let end: number;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const event = /^event: (.*)$/m.exec(block)?.[1];
+      const data = /^data: (.*)$/m.exec(block)?.[1];
+      if (!event || data === undefined) continue;
+      const j = JSON.parse(data) as Record<string, unknown>;
+      if (event === "progress") onProgress(Number(j.done), Number(j.of));
+      else if (event === "result") return j as T;
+      else if (event === "error") throw new Error(typeof j.message === "string" ? j.message : "the concept couldn't be built");
+    }
+    if (done) throw new Error("the engine closed the stream before the concept was built");
+  }
+}
+
 export class Playground {
   about = $state<OpsAbout | null>(null);
   name = $state("Calm sea");
@@ -69,6 +100,8 @@ export class Playground {
   selected = $state<number | null>(null);
   prompt = $state(PROMPTS[0] ?? "");
   busy = $state<string | null>(null);
+  // While a concept builds: how many of its sentences have been read.
+  building = $state<{ done: number; of: number } | null>(null);
   problem = $state<string | null>(null);
   unedited = $state<Reply>(empty());
   edited = $state<Reply>(empty());
@@ -173,10 +206,19 @@ export class Playground {
     const key = JSON.stringify([c.examples, c.twins, layer]);
     const cached = this.concepts.get(key);
     if (cached) return cached;
-    this.busy = `Computing the ${c.name} direction: ${c.examples.length + c.twins.length} example sentences through the model…`;
-    const r = await post<ConceptResult>("/v1/tunvord/concepts", { examples: c.examples, twins: c.twins, layer });
-    this.concepts.set(key, r);
-    return r;
+    const all = c.examples.length + c.twins.length;
+    this.busy = `Building the ${c.name} concept: reading ${all} example sentences through the model…`;
+    this.building = { done: 0, of: all };
+    try {
+      const r = await buildConcept<ConceptResult>({ examples: c.examples, twins: c.twins, layer }, (done, of) => {
+        this.building = { done, of };
+        this.busy = `Building the ${c.name} concept: ${done} of ${of} example sentences read…`;
+      });
+      this.concepts.set(key, r);
+      return r;
+    } finally {
+      this.building = null;
+    }
   }
 
   changed(): void {
