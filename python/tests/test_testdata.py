@@ -30,6 +30,7 @@ def test_every_fixture_is_listed():
         "template-cases.gguf",
         "pr-slice-tiny.gguf",
         "pr-slice-qwen3-0_6b.gguf",
+        "qwen3-0_6b-happy.cvec.gguf",  # made by llama.cpp's cvec-generator (cvec-prompts/README.md)
     }
 
 
