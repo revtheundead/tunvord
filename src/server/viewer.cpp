@@ -69,7 +69,7 @@ std::string prompt_text(const Json& content) {
         return {};
     }
     for (auto it = content.rbegin(); it != content.rend(); ++it) {
-        if (!it->is_object() || it->value("role", "") != "user") {
+        if (!it->is_object() || text_at(*it, "role") != "user") {
             continue;
         }
         const auto& c = (*it)["content"];
@@ -79,8 +79,8 @@ std::string prompt_text(const Json& content) {
         std::string text;
         if (c.is_array()) {
             for (const auto& part : c) {
-                if (part.is_object() && part.value("type", "") == "text") {
-                    text += part.value("text", "");
+                if (text_at(part, "type") == "text") {
+                    text += text_at(part, "text");
                 }
             }
         }

@@ -281,6 +281,8 @@ TEST(Server, ModelsHealthAndTokenize) {
     const Json parsed =
         Json::parse(post(c, "/tokenize", {{"content", "hello <|im_end|>"}, {"parse_special", true}})->body);
     EXPECT_GT(ids.size(), parsed["tokens"].size());  // as text, the marker is several tokens
+    EXPECT_EQ(post(c, "/tokenize", {{"content", "hello"}, {"parse_special", "yes"}})->status, 400);
+    EXPECT_EQ(post(c, "/tokenize", {{"content", "hello"}, {"with_pieces", 1}})->status, 400);
     EXPECT_EQ(Json::parse(post(c, "/detokenize", {{"tokens", ids}})->body)["content"], "hello <|im_end|>");
     EXPECT_EQ(post(c, "/detokenize", {{"tokens", {99999}}})->status, 400);
 }
@@ -962,6 +964,10 @@ TEST(Server, TransplantEditsThePrompt) {
     auto bad = post(c, "/v1/tunvord/transplants", {{"messages", messages}});
     ASSERT_TRUE(bad);
     EXPECT_EQ(bad->status, 400);
+    auto flag = post(c, "/v1/tunvord/transplants",
+                     {{"messages", messages}, {"source", "x"}, {"enable_thinking", "no"}});
+    ASSERT_TRUE(flag);
+    EXPECT_EQ(flag->status, 400) << flag->body;
 }
 
 TEST(Server, OpsDescribeTheModel) {

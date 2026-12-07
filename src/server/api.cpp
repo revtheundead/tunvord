@@ -271,7 +271,7 @@ std::expected<Json, ApiError> normalise_messages(const Json& messages) {
             for (std::size_t p = 0; p < content->size(); ++p) {
                 const Json& part = (*content)[p];
                 const std::string pw = where + ".content[" + std::to_string(p) + "]";
-                if (!part.is_object() || part.value("type", "") != "text" || !part.contains("text") ||
+                if (!part.is_object() || text_at(part, "type") != "text" || !part.contains("text") ||
                     !part["text"].is_string()) {
                     return bad(pw, "only text content parts are supported");
                 }
@@ -342,6 +342,14 @@ Json base(const ResponseInfo& info, std::string_view object) {
 }
 
 }  // namespace
+
+std::string text_at(const Json& json, std::string_view key) {
+    if (!json.is_object()) {
+        return {};
+    }
+    const auto it = json.find(key);
+    return it != json.end() && it->is_string() ? it->get<std::string>() : std::string{};
+}
 
 Json to_json(const ApiError& error) {
     Json e = {{"message", error.message}, {"type", error.type}};
@@ -421,7 +429,7 @@ std::expected<ChatRequest, ApiError> parse_chat(const Json& body, bool default_t
             return bad("add_generation_prompt", "continue_final_message needs add_generation_prompt: false");
         }
         const Json& last = c.messages.back();
-        if (last.value("role", "") != "assistant" || !last.contains("content") ||
+        if (text_at(last, "role") != "assistant" || !last.contains("content") ||
             !last["content"].is_string() || last["content"].get<std::string>().empty()) {
             return bad("messages",
                        "continue_final_message needs a last assistant message with text to continue");

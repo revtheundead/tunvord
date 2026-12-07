@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tunvord/runtime/engine.hpp"
@@ -35,6 +36,10 @@ struct ApiError {
 };
 
 [[nodiscard]] Json to_json(const ApiError& error);
+
+// The string at key, or "" when json isn't an object or the value is missing or not a string.
+// Json::value throws on a value of another type, and request bodies come from the network.
+[[nodiscard]] std::string text_at(const Json& json, std::string_view key);
 
 // Where reasoning goes in a reply: llama.cpp's `reasoning_content` (the default) or vLLM's
 // `reasoning`.

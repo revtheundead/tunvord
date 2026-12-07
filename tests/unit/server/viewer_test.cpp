@@ -225,6 +225,9 @@ TEST(Hub, PromptTextIsTheLastUserMessage) {
                                                                {{"type", "text"}, {"text", "ond"}}})}}})),
         "second");
     EXPECT_EQ(sv::prompt_text(Json::object()), "");
+    EXPECT_EQ(sv::prompt_text(Json::array({{{"role", 1}, {"content", "x"}},
+                                           {{"role", "user"}, {"content", Json::array({{{"type", 1}}})}}})),
+              "");
 }
 
 // ---- the sampler's sources ----

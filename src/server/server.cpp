@@ -219,7 +219,7 @@ Server::Impl::Verdict Server::Impl::decide(const Audited& about,
             // The operator's own words and the model's earlier replies aren't what is judged.
             Json judged = Json::array();
             for (const auto& message : about.content) {
-                const auto role = message.value("role", "");
+                const auto role = text_at(message, "role");
                 if (role != "system" && role != "assistant") {
                     judged.push_back(message);
                 }
@@ -1008,6 +1008,12 @@ void Server::Impl::tokenize(const httplib::Request& req, httplib::Response& res)
     const Json body = Json::parse(req.body, nullptr, false);
     if (!body.is_object() || !body.contains("content") || !body["content"].is_string()) {
         return send_error(res, {400, "send {\"content\": \"text\"}", "content", "invalid_request_error", {}});
+    }
+    for (const char* flag : {"parse_special", "with_pieces"}) {
+        if (body.contains(flag) && !body[flag].is_boolean()) {
+            return send_error(
+                res, {400, std::string(flag) + " must be true or false", flag, "invalid_request_error", {}});
+        }
     }
     const bool parse_special = body.value("parse_special", false);
     const bool with_pieces = body.value("with_pieces", false);

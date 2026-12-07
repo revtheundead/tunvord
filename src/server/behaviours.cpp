@@ -285,7 +285,7 @@ std::expected<Marked, ApiError> render(const runtime::Engine& engine, const Json
     // The last user message: whose content a transplant edits.
     int target = -1;
     for (std::size_t i = 0; i < messages.size(); ++i) {
-        if (messages[i].value("role", "") == "user") {
+        if (text_at(messages[i], "role") == "user") {
             target = static_cast<int>(i);
         }
     }
@@ -656,6 +656,9 @@ std::expected<Json, ApiError> Behaviours::transplant_from(const Json& body) {
                             static_cast<std::size_t>(std::lround(0.1 * static_cast<double>(c.layers))));
     if (!layer) {
         return std::unexpected(layer.error());
+    }
+    if (body.contains("enable_thinking") && !body["enable_thinking"].is_boolean()) {
+        return bad("enable_thinking must be true or false", "enable_thinking");
     }
     const bool thinking = body.value("enable_thinking", default_thinking_);
     const Json source_messages = Json::array({{{"role", "user"}, {"content", body["source"]}}});

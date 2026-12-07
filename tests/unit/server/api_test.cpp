@@ -9,6 +9,7 @@ namespace {
 using tunvord::server::Json;
 using tunvord::server::parse_chat;
 using tunvord::server::parse_completion;
+using tunvord::server::text_at;
 
 Json chat_body(Json extra = Json::object()) {
     Json body = {{"model", "m"}, {"messages", {{{"role", "user"}, {"content", "hi"}}}}};
@@ -91,6 +92,14 @@ TEST(ChatRequest, MessagesAreCheckedAndNormalised) {
     EXPECT_EQ(rejected({{"messages", {{{"role", "user"}}}}}), "messages[0].content");
     EXPECT_EQ(rejected({{"messages", {{{"role", "user"}, {"content", {{{"type", "image_url"}}}}}}}}),
               "messages[0].content[0]");
+    // A field of the wrong type is a 400, not a throw (found by the request fuzzer).
+    EXPECT_EQ(rejected({{"messages", {{{"role", "user"}, {"content", {{{"type", Json::array()}}}}}}}}),
+              "messages[0].content[0]");
+    EXPECT_EQ(rejected({{"messages", {{{"role", "user"}, {"content", {{{"type", 1}, {"text", "a"}}}}}}}}),
+              "messages[0].content[0]");
+    EXPECT_EQ(text_at(Json::array(), "type"), "");
+    EXPECT_EQ(text_at({{"type", 1}}, "type"), "");
+    EXPECT_EQ(text_at({{"type", "text"}}, "type"), "text");
 
     auto r = parse_chat(
         chat_body({{"messages",
