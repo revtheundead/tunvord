@@ -2,7 +2,7 @@
 
 tunvord is a CPU inference engine for language models, with an interactive playground for model internals and built-in safety monitoring. It is written from scratch in C++23 for x86-64 and Arm64.
 
-**Status:** the engine and its first monitor work today. The viewer and the playground are next and are not in this repository yet: see the [roadmap](#roadmap). There are no releases, so you build from source.
+**Status:** the engine, its first monitor, the viewer and the playground work today: see the [roadmap](#roadmap) for what is next. There are no releases yet, so you build from source. The release workflow builds static binaries for Linux x86-64 and Arm64, which also run on Windows through WSL.
 
 ## What works today
 
@@ -15,6 +15,8 @@ tunvord is a CPU inference engine for language models, with an interactive playg
 - **A Raspberry Pi 4 with 1 GB** runs Qwen3-0.6B over the API.
 - **A prompt-attack monitor**: a linear probe that reads the model's own hidden states while it reads the prompt, with a threshold calibrated to a 1% false-alarm rate. It flags 92% of the test attacks with 1.2% false alarms, and says which span of the prompt drove the score. See [Monitoring](#monitoring).
 - **Actions on an alarm**: log, flag, block, or escalate to a second model that judges the request. An audit log records every request and every monitor's decision, in a hash chain that `tunvord audit verify` checks.
+- **A viewer in the browser**, served by the engine itself and built for phones as well as desktops: every request from every client, each token's confidence, the monitor's score per token and the cause of an alarm, a per-layer view of how much each token changed the model's state, and a chat whose replies keep their earlier branches when you edit or fork them. It can also replay a recorded session with no engine.
+- **A playground for steering**: ops that add a concept direction, switch off or scale chosen neurons, or carry activations over from another prompt, at chosen layers, compared side by side with the unedited reply, saved as behaviour files, and imported from or exported to llama.cpp control vectors.
 - **Two gates.** The monitor gate fails a change that moves the monitor's decisions, using [Hulder](https://pypi.org/project/hulder/)'s statistical check. The output gate measures how far a quantised file moves the model's next-token distributions, against llama.cpp on the same file. See [Gates](#gates).
 
 ## Quickstart
@@ -71,8 +73,8 @@ Each page gives the hardware, the method and the raw data. Speeds are single run
 
 ## Roadmap
 
-1. **Viewer and playground.** A web app for phone and desktop that shows what happens inside the model, shows why an alarm fired, and lets you steer the model. Static binaries for x86-64 and Arm64.
-2. **A second detector and more ops.** Attention Tracker, alternative tokens you can continue from, and monitors you build yourself in the viewer.
+1. **A public demo** of the viewer replaying a recorded session, and signed static binaries for x86-64 and Arm64.
+2. **A second detector and more ops.** Attention Tracker and monitors you build yourself in the viewer.
 3. **Performance and release.** Continuous batching, prefix caching, thread scaling, tool calling and the first release.
 
 ## Serving
