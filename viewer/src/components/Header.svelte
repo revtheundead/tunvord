@@ -14,6 +14,8 @@
         return { cls: "reconnecting", text: "connecting", label: "Connecting to the engine" };
       case "reconnecting":
         return { cls: "reconnecting", text: "reconnecting", label: "Reconnecting to the engine" };
+      case "replay":
+        return { cls: "replay", text: "recording", label: "A recorded session, replayed in this browser: no engine is connected" };
       case "offline":
         return { cls: "offline", text: "offline · retry in", seconds: live.retryIn, label: "The engine isn't answering" };
       default:
@@ -178,6 +180,13 @@
     border-radius: 2px;
     background: repeating-linear-gradient(135deg, transparent 0 2px, var(--line-strong) 2px 4px);
     border: 1px solid var(--line-strong);
+  }
+  .replay {
+    color: var(--accent);
+  }
+  /* A ring, not a filled dot: what you see was recorded, not live. */
+  .replay .dot {
+    border: 1.5px solid var(--accent);
   }
   .offline {
     color: var(--ink-2);

@@ -28,7 +28,11 @@ export interface Trace {
   monitors: TraceMonitor[];
 }
 
+// While a recording plays, tokens come from it instead of the engine.
+export const recorded: { traces: Record<string, Trace> | null } = { traces: null };
+
 export async function fetchTrace(id: string): Promise<Trace | null> {
+  if (recorded.traces) return recorded.traces[id] ?? null;
   const r = await fetch(`/v1/viewer/requests/${encodeURIComponent(id)}/tokens`);
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`the engine answered ${r.status}`);

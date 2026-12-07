@@ -9,7 +9,9 @@
     "check": "svelte-check --fail-on-warnings",
     "test": "vitest run",
     "check:contrast": "node checks/contrast.mjs",
-    "check:size": "node checks/size.mjs"
+    "check:size": "node checks/size.mjs",
+    "build:demo": "vite build --mode demo --base ./ --outDir dist-demo && node scripts/demo-copy.mjs",
+    "record": "node scripts/record.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",

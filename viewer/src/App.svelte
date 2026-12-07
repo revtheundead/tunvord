@@ -3,12 +3,15 @@
   import Chat from "./components/Chat.svelte";
   import Header from "./components/Header.svelte";
   import Inspect from "./components/Inspect.svelte";
+  import Demo from "./components/Demo.svelte";
   import Monitors from "./components/Monitors.svelte";
+  import NeedsEngine from "./components/NeedsEngine.svelte";
   import Overview from "./components/Overview.svelte";
   import Playground from "./components/Playground.svelte";
   import Shortcuts from "./components/Shortcuts.svelte";
   import SystemStrip from "./components/SystemStrip.svelte";
   import Tour from "./components/Tour.svelte";
+  import { parseRecording, type Recording } from "./lib/recording";
   import { chat, focus, go, live, loadTheme, readHash, route, shortcuts, TAB_NAMES, TABS, takeToken, type Tab } from "./lib/app.svelte";
 
   // Keys anywhere, when the focus isn't in a text field: g then a tab's letter, / the message box,
@@ -42,13 +45,32 @@
     }
   }
 
+  // The static demo (a build with --mode demo) replays the recording beside it instead of
+  // connecting to an engine.
+  const DEMO = import.meta.env.MODE === "demo";
+  let recording = $state<Recording | null>(null);
+  let demoProblem = $state<string | null>(null);
+
+  async function playDemo(): Promise<void> {
+    try {
+      const r = await fetch("./session.json");
+      const rec = parseRecording(await r.json());
+      if (typeof rec === "string") throw new Error(rec);
+      recording = rec;
+      live.replay(rec);
+    } catch (e) {
+      demoProblem = `The recording didn't load: ${(e as Error).message}.`;
+    }
+  }
+
   onMount(() => {
     loadTheme();
     chat.load();
     const token = takeToken();
     readHash();
     addEventListener("hashchange", readHash);
-    void live.start(token);
+    if (DEMO) void playDemo();
+    else void live.start(token);
     return () => {
       removeEventListener("hashchange", readHash);
       live.stop();
@@ -61,6 +83,10 @@
 <a class="skip" href="#main">Skip to content</a>
 <Header />
 <SystemStrip />
+{#if DEMO}
+  <Demo source={recording?.note ?? "requests a real engine served"} restart={() => recording && live.replay(recording)} />
+  {#if demoProblem}<p class="problem" role="alert">{demoProblem}</p>{/if}
+{/if}
 {#if live.engine?.access === "token"}
   <p class="shared" role="note">
     <b>Shared on your network.</b> Anyone who can open this page sees every request's prompts and replies, from every client. The link changes when the engine restarts.
@@ -69,6 +95,8 @@
 <main id="main" tabindex="-1">
   {#if route.tab === "overview"}
     <Overview />
+  {:else if live.connection === "replay" && (route.tab === "chat" || route.tab === "playground")}
+    <NeedsEngine />
   {:else if route.tab === "chat"}
     <Chat />
   {:else if route.tab === "playground"}

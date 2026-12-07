@@ -1,5 +1,7 @@
 // The live state of the engine, from the viewer API's event stream. One instance, shared.
 
+import { recorded } from "./inspect";
+import { type Recording, schedule } from "./recording";
 import {
   type Clients,
   type EngineInfo,
@@ -11,7 +13,7 @@ import {
   type SystemSample,
 } from "./types";
 
-export type Connection = "connecting" | "live" | "reconnecting" | "offline" | "unauthorised" | "incompatible";
+export type Connection = "connecting" | "live" | "reconnecting" | "offline" | "unauthorised" | "incompatible" | "replay";
 
 const KEEP_REQUESTS = 200;
 const KEEP_SAMPLES = 900;
@@ -29,7 +31,11 @@ export class Live {
   clients = $state<Clients>({ viewers: [], api: [] });
   problem = $state("");
 
+  // Replaying a recording: how far it has got, and whether it has ended.
+  replaying = $state<{ at: number; of: number; done: boolean } | null>(null);
+
   #source: EventSource | null = null;
+  #replay: ReturnType<typeof setTimeout>[] = [];
   #timer: ReturnType<typeof setInterval> | null = null;
   readonly base: string;
 
@@ -141,9 +147,36 @@ export class Live {
     if (this.history.length > KEEP_SAMPLES) this.history.splice(0, this.history.length - KEEP_SAMPLES);
   }
 
+  // Plays a recording in place of the engine: the same events, at their own pace with long waits
+  // cut short. Each request's tokens come from the recording.
+  replay(rec: Recording): void {
+    this.stop();
+    recorded.traces = rec.traces;
+    this.engine = null;
+    this.requests = [];
+    this.history = [];
+    const at = schedule(rec.events);
+    this.replaying = { at: 0, of: rec.events.length, done: false };
+    rec.events.forEach((e, i) => {
+      this.#replay.push(
+        setTimeout(() => {
+          if (e.event === "hello") {
+            this.hello(e.data);
+            this.connection = "replay";
+          } else if (e.event === "request") this.request(e.data);
+          else if (e.event === "system") this.sample(e.data);
+          else this.clients = e.data;
+          this.replaying = { at: i + 1, of: rec.events.length, done: i + 1 === rec.events.length };
+        }, at[i]),
+      );
+    });
+  }
+
   stop(): void {
     this.#source?.close();
     if (this.#timer) clearInterval(this.#timer);
+    for (const t of this.#replay) clearTimeout(t);
+    this.#replay = [];
   }
 }
 

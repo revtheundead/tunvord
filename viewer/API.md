@@ -126,6 +126,10 @@ A tensor is a list of numbers, or the `sha256:` reference one of the endpoints b
 
 **Control vectors** follow llama.cpp: `direction.N` is added after layer N (counted from 0) for 1 ≤ N ≤ n_layer − 1, `direction.0` is refused, and `direction.<n_layer>` is read but never applied. A file made by llama.cpp's `cvector-generator` comes back byte for byte from an import and export at scale 1.
 
+## Recordings
+
+`npm run record -- <viewer URL with #token=...> <seconds> <out.json> [note]` (in `viewer/`) saves the event stream and each request's trace to a JSON file the viewer can replay with no engine: `{"format": "tunvord-session", "version": "1.0", "recorded", "note", "events": [{"t", "event", "data"}], "traces": {"<id>": <trace>}}`, where `t` is milliseconds from the start and the first event is a `hello`. It replaces client addresses with 192.0.2.x and prints every prompt so they can be checked before the file is shared. A newer minor version only adds fields. `npm run build:demo` builds `dist-demo/`, a static page that replays `demo/session.json`; the viewer's "Open a recording" reads any such file.
+
 ## Examples
 
 ```bash

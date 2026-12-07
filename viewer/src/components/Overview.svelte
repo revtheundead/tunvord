@@ -230,7 +230,7 @@
     <a class="tile way steer" href="#/playground"><p class="label">Playground</p><b>Steer it towards a concept</b><span class="sub">Starts with "ocean" at its model default. Drag the slider and watch the reply change, beside the unedited one.</span><span class="go">Try steering ›</span></a>
     <a class="tile way" href="#/monitors"><p class="label">Monitors</p><b>See what is watching</b><span class="sub">Each monitor, the layer it reads, its threshold and how it was calibrated.</span><span class="go">Open Monitors ›</span></a>
   </section>
-  {#if !firstRun}<p class="quiet tourline">New here? <button class="link" onclick={startTour}>Take the 30-second tour</button>.</p>{/if}
+  {#if !firstRun && live.connection !== "replay"}<p class="quiet tourline">New here? <button class="link" onclick={startTour}>Take the 30-second tour</button>.</p>{/if}
 
   {#if recent.length > 0}
     <section class="card" aria-label="Recent requests">
