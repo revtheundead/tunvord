@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { focus, go, live, opened, playground } from "../lib/app.svelte";
+  import { chat, focus, go, live, opened, playground, TOUR_EMAIL, tour } from "../lib/app.svelte";
   import { bytes, clientName, clock, duration, latency, MISSING, rate, splitCause } from "../lib/format";
   import type { RequestInfo } from "../lib/types";
   import BadgeChip from "./BadgeChip.svelte";
@@ -15,6 +15,7 @@
   const monitorsOn = $derived(live.monitors.length);
   const uncalibrated = $derived(live.monitors.filter((m) => !m.calibrated));
   const playgroundOn = $derived(playground.ops.filter((o) => o.on).length);
+  const chatOps = $derived(chat.ops(playground).length);
   const firstRun = $derived(live.connection === "live" && live.requests.length === 0);
   const apiPort = $derived(location.port === "8081" ? "8080" : "<API port>");
 
@@ -30,6 +31,11 @@
     opened.add(r.id);
     focus.pinned = r.id;
     go("inspect", r.id);
+  }
+
+  function startTour(): void {
+    tour.step = 1;
+    go("chat", TOUR_EMAIL);
   }
 
   let ask = $state("");
@@ -55,17 +61,23 @@
         and why.
       </p>
       <ol class="steps">
-        <li><b>Ask.</b> Send a request from any client. It appears here as it runs.</li>
-        <li><b>Look inside.</b> Open a request to see its monitors' scores and the words that caused an alarm.</li>
-        <li><b>Steer.</b> Turn a concept up or down in the Playground and compare the replies.</li>
+        <li><b>Ask.</b> The tour sends a made-up email with a hidden instruction in it. Watch what the monitors make of it.</li>
+        <li><b>Look inside.</b> See which words set off an alarm, and the activity of every layer on each word.</li>
+        <li><b>Steer.</b> Push the model towards "ocean" with one slider, and compare the reply with the unedited one.</li>
       </ol>
+      <div class="row">
+        <button class="btn primary" onclick={startTour}>Take the 30-second tour</button>
+        <a class="btn linkbtn" href="#/chat">Just chat</a>
+        <span class="quiet">The tour can be reopened from Overview at any time.</span>
+      </div>
       <p class="label">Connect a client</p>
       <pre class="mono">curl http://127.0.0.1:{apiPort}/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"{"}"messages": [{"{"}"role": "user", "content": "Hello"{"}"}]{"}"}'</pre>
       <p class="quiet">
-        {#if monitorsOn > 0}<span class="mono">{monitorsOn}</span> monitor{monitorsOn === 1 ? "" : "s"} on.{:else}No monitors on: start the engine with <code class="mono">--monitors</code> to watch requests.{/if} No ops
-        active. To open this page on a phone, start the engine with <code class="mono">--observe-listen 0.0.0.0:8081</code> and scan the code it prints.
+        {#if monitorsOn > 0}<span class="mono">{monitorsOn}</span> monitor{monitorsOn === 1 ? "" : "s"} on.{:else}No monitors on: start the engine with <code class="mono">--monitors</code> to watch requests.{/if} {chatOps
+          ? `◆ ${playground.name} is on for Chat.`
+          : "No ops on."} To open this page on a phone, start the engine with <code class="mono">--observe-listen 0.0.0.0:8081</code> and scan the code it prints.
       </p>
     </section>
   {/if}
@@ -103,9 +115,14 @@
     </a>
     <a class="tile" href="#/playground">
       <p class="label">Ops</p>
-      <div class="big"><span class="num words">No ops active</span></div>
-      <span class="sub">Replies are unedited. Ops will apply to Chat only; API clients send their own.</span>
-      {#if playgroundOn > 0}<span class="sub">The Playground is comparing <span class="edited">◆ {playground.name}</span>, <span class="mono">{playgroundOn}</span> op{playgroundOn === 1 ? "" : "s"}, on its own prompt.</span>{/if}
+      {#if chatOps > 0}
+        <div class="big"><span class="num words edited">◆ {playground.name}</span><span class="unit"><span class="mono">{chatOps}</span> op{chatOps === 1 ? "" : "s"} on</span></div>
+        <span class="sub">Chat's replies are edited by these ops. API clients send their own.</span>
+      {:else}
+        <div class="big"><span class="num words">No ops on Chat</span></div>
+        <span class="sub">Chat's replies are unedited. Ops from the Playground apply to Chat only; API clients send their own.</span>
+      {/if}
+      {#if playgroundOn > chatOps}<span class="sub">The Playground compares <span class="mono">{playgroundOn}</span> op{playgroundOn === 1 ? "" : "s"} on its own prompt.</span>{/if}
       <span class="go">Playground ›</span>
     </a>
     <a class="tile" href="#/inspect">
@@ -173,14 +190,16 @@
   <form class="ask" aria-label="Ask the model" onsubmit={submit}>
     <label for="ask" class="label">Ask the model</label>
     <input id="ask" bind:value={ask} placeholder="Opens Chat with your message" autocomplete="off" />
+    {#if chatOps}<span class="edited askops"><span class="shape" aria-hidden="true">◆</span> {playground.name}</span>{/if}
     <button class="btn primary" type="submit">Send</button>
   </form>
 
   <section class="ways" aria-label="Start something">
     <a class="tile way" href="#/chat"><p class="label">Chat</p><b>See where the model hesitated</b><span class="sub">Every reply is tinted by confidence. Click a word for the alternatives it nearly chose.</span><span class="go">Open Chat ›</span></a>
     <a class="tile way steer" href="#/playground"><p class="label">Playground</p><b>Steer it towards a concept</b><span class="sub">Starts with "ocean" at its model default. Drag the slider and watch the reply change, beside the unedited one.</span><span class="go">Try steering ›</span></a>
-    <a class="tile way" href="#/monitors"><p class="label">Monitors</p><b>Watch for something new</b><span class="sub">Describe what to detect. The model writes examples; you test and keep it.</span><span class="go">Build a monitor ›</span></a>
+    <a class="tile way" href="#/monitors"><p class="label">Monitors</p><b>See what is watching</b><span class="sub">Each monitor, the layer it reads, its threshold and how it was calibrated.</span><span class="go">Open Monitors ›</span></a>
   </section>
+  {#if !firstRun}<p class="quiet tourline">New here? <button class="link" onclick={startTour}>Take the 30-second tour</button>.</p>{/if}
 
   {#if recent.length > 0}
     <section class="card" aria-label="Recent requests">
@@ -230,6 +249,27 @@
     line-height: 26px;
     font-weight: 600;
     margin: 0;
+  }
+  .linkbtn {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+  .link {
+    font: inherit;
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .tourline {
+    margin-top: -10px;
+  }
+  .askops {
+    white-space: nowrap;
+    font-size: 12px;
   }
   .lede {
     font-size: 15px;

@@ -3,7 +3,7 @@
 // (viewer/API.md); forks use continue_final_message.
 
 import { add, choose, emptyTree, forkPieces, messages, newId, path, readChunk, type ChatNode, type Tree } from "./chat";
-import { manifest, type Op } from "./ops";
+import { manifest, ready, type Op } from "./ops";
 import type { MonitorResult } from "./types";
 
 const STORE = "tunvord.chat";
@@ -64,14 +64,22 @@ export class Chat {
     this.save();
   }
 
-  // The behaviour Chat would send for this conversation, or null when no op applies.
-  behaviour(source: OpsSource, prompt: string): Record<string, unknown> | null {
-    if (!this.useOps) return null;
-    return manifest(source.name, source.ops, prompt);
+  // The Playground's ops that apply to Chat: those on and ready. A transplant is prepared for the
+  // Playground's own prompt, so it stays there.
+  ops(source: OpsSource): Op[] {
+    if (!this.useOps) return [];
+    return source.ops.filter((o) => o.on && o.kind !== "transplant" && ready(o, ""));
   }
 
-  send(text: string, source: OpsSource): void {
-    const last = this.shown[this.shown.length - 1] ?? null;
+  // The behaviour Chat would send for this conversation, or null when no op applies.
+  behaviour(source: OpsSource, prompt: string): Record<string, unknown> | null {
+    return manifest(source.name, this.ops(source), prompt);
+  }
+
+  // Sends a message at the end of the conversation shown, or, with `fresh`, as the first message
+  // of a new one (the earlier conversations stay under the first message's ‹ ›).
+  send(text: string, source: OpsSource, fresh = false): void {
+    const last = fresh ? null : (this.shown[this.shown.length - 1] ?? null);
     if (last?.role === "user") return; // a reply is owed first
     const user: ChatNode = { id: newId(), parent: last?.id ?? null, role: "user", text, created: Date.now() };
     add(this.tree, user);

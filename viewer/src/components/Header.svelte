@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OpsChip from "./OpsChip.svelte";
   import { applyTheme, focus, go, live, route, TAB_NAMES, TABS, theme, type ThemeChoice } from "../lib/app.svelte";
 
   const engine = $derived(live.engine);
@@ -35,6 +36,7 @@
     {/each}
   </nav>
   <div class="controls">
+    <OpsChip />
     <div role="group" aria-label="Request focus" class="seg">
       <button class:on={focus.pinned === null} onclick={() => (focus.pinned = null)} aria-pressed={focus.pinned === null}>Following newest</button>
       <button

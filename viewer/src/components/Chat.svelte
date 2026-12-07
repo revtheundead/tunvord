@@ -15,19 +15,19 @@
   const lastUser = $derived([...chat.shown].reverse().find((n) => n.role === "user")?.text ?? draft);
   const behaviour = $derived(chat.behaviour(playground, lastUser || "."));
   const anyOps = $derived(playground.ops.some((o) => o.on));
-  const opCount = $derived(Array.isArray(behaviour?.ops) ? (behaviour.ops as unknown[]).length : 0);
+  const opCount = $derived(chat.ops(playground).length);
   const replies = $derived(chat.shown.filter((n) => n.role === "assistant"));
   const forkNode = $derived(fork ? chat.tree.nodes[fork.id] : undefined);
   const forkPiece = $derived(fork && forkNode?.pieces ? forkNode.pieces[fork.at] : undefined);
 
   onMount(() => {
-    chat.load();
-    // Overview's "Ask the model" arrives as #/chat/<message>.
+    // Overview's "Ask the model" and the tour arrive as #/chat/<message>: the first message of a
+    // new conversation.
     if (route.rest) {
       const text = route.rest;
       route.rest = "";
       history.replaceState(null, "", location.pathname + location.search + "#/chat");
-      chat.send(text, playground);
+      chat.send(text, playground, true);
     }
   });
 

@@ -6,11 +6,45 @@
   import Monitors from "./components/Monitors.svelte";
   import Overview from "./components/Overview.svelte";
   import Playground from "./components/Playground.svelte";
+  import Shortcuts from "./components/Shortcuts.svelte";
   import SystemStrip from "./components/SystemStrip.svelte";
-  import { live, loadTheme, readHash, route, TAB_NAMES, TABS, takeToken } from "./lib/app.svelte";
+  import Tour from "./components/Tour.svelte";
+  import { chat, focus, go, live, loadTheme, readHash, route, shortcuts, TAB_NAMES, TABS, takeToken, type Tab } from "./lib/app.svelte";
+
+  // Keys anywhere, when the focus isn't in a text field: g then a tab's letter, / the message box,
+  // f follow newest (Inspect handles its own), ? the list. Inspect handles [ ] and the arrows.
+  const LETTERS: Record<string, Tab> = { o: "overview", c: "chat", p: "playground", i: "inspect", m: "monitors" };
+  let pendingG = 0;
+  function keys(e: KeyboardEvent): void {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || shortcuts.open) return;
+    if (pendingG && Date.now() - pendingG < 1500 && LETTERS[e.key]) {
+      pendingG = 0;
+      e.preventDefault();
+      go(LETTERS[e.key]!);
+      return;
+    }
+    pendingG = e.key === "g" ? Date.now() : 0;
+    if (e.key === "?") {
+      e.preventDefault();
+      shortcuts.open = true;
+    } else if (e.key === "/") {
+      e.preventDefault();
+      const box = document.querySelector<HTMLElement>("#message, #ask, #prompt");
+      if (box) box.focus();
+      else {
+        go("chat");
+        setTimeout(() => document.getElementById("message")?.focus(), 50);
+      }
+    } else if (e.key === "f" && route.tab !== "inspect") {
+      focus.pinned = null;
+    }
+  }
 
   onMount(() => {
     loadTheme();
+    chat.load();
     const token = takeToken();
     readHash();
     addEventListener("hashchange", readHash);
@@ -21,6 +55,8 @@
     };
   });
 </script>
+
+<svelte:window onkeydown={keys} />
 
 <a class="skip" href="#main">Skip to content</a>
 <Header />
@@ -43,6 +79,8 @@
     <Monitors />
   {/if}
 </main>
+<Tour />
+<Shortcuts />
 <nav class="bottom" aria-label="Areas">
   {#each TABS as tab (tab)}
     <a href="#/{tab}" class:on={route.tab === tab} aria-current={route.tab === tab ? "page" : undefined}>{TAB_NAMES[tab]}</a>
