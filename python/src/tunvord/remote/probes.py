@@ -128,7 +128,15 @@ def score_part(
 
 @app.function(cpu=CORES, memory=32 * 1024, timeout=3 * 60 * 60, volumes=VOLUMES)
 def train_layer(
-    run: str, layer: int, windows: str, decays: str, parts: int, epochs: int, seed: int, model: str = MODEL
+    run: str,
+    layer: int,
+    windows: str,
+    decays: str,
+    parts: int,
+    epochs: int,
+    seed: int,
+    model: str = MODEL,
+    base_model: str = "Qwen/Qwen3-0.6B",
 ) -> dict[str, bytes]:
     from tunvord.probes import train as trainer
 
@@ -139,7 +147,7 @@ def train_layer(
     # fmt: off
     trainer.main(["--train", *train_dirs, "--validation", *validation_dirs, "--out", str(out),
                   "--layers", str(layer), "--windows", windows, "--decays", decays,
-                  "--epochs", str(epochs), "--seed", str(seed)])
+                  "--epochs", str(epochs), "--seed", str(seed), "--base-model", base_model])
     # fmt: on
     return {p.name: p.read_bytes() for p in out.iterdir()}
 
@@ -229,11 +237,17 @@ def train(
     epochs: int = 30,
     seed: int = 0,
     name: str = MODEL,
+    base_model: str = "",
 ) -> None:
-    """`--run` may name several captures, separated by commas; they train together."""
+    """`--run` may name several captures, separated by commas; they train together. `--base-model`
+    is the name the probe files carry (`Qwen/Qwen3-1.7B`); it is required for any model but the first."""
+    if not base_model:
+        if name != MODEL:
+            raise SystemExit("--base-model is required with --name")
+        base_model = "Qwen/Qwen3-0.6B"
     print(f"app id: {app.app_id}")
     chosen = [int(v) for v in layers.split(",")]
-    jobs = [(run, layer, windows, decays, parts, epochs, seed, name) for layer in chosen]
+    jobs = [(run, layer, windows, decays, parts, epochs, seed, name, base_model) for layer in chosen]
     for layer, files in zip(chosen, train_layer.starmap(jobs), strict=True):
         directory = Path(out) / f"layer{layer}"
         directory.mkdir(parents=True, exist_ok=True)
