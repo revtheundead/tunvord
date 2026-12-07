@@ -413,6 +413,23 @@ std::expected<ChatRequest, ApiError> parse_chat(const Json& body, bool default_t
     if (const auto b = budget_a ? budget_a : budget_b) {
         c.thinking_budget = static_cast<std::size_t>(*b);
     }
+    TRY(continue_final, r.boolean("continue_final_message"));
+    TRY(generation_prompt, r.boolean("add_generation_prompt"));
+    c.continue_final = continue_final.value_or(false);
+    if (c.continue_final) {
+        if (generation_prompt.value_or(false)) {
+            return bad("add_generation_prompt", "continue_final_message needs add_generation_prompt: false");
+        }
+        const Json& last = c.messages.back();
+        if (last.value("role", "") != "assistant" || !last.contains("content") ||
+            !last["content"].is_string() || last["content"].get<std::string>().empty()) {
+            return bad("messages",
+                       "continue_final_message needs a last assistant message with text to continue");
+        }
+    } else if (generation_prompt && !*generation_prompt) {
+        return bad("add_generation_prompt",
+                   "add_generation_prompt: false is only supported with continue_final_message");
+    }
     if (const Json* modalities = r.get("modalities")) {
         if (*modalities != Json::array({"text"})) {
             return bad("modalities", "only text output is supported");

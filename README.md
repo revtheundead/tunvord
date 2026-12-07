@@ -91,6 +91,8 @@ A request field that changes the output but isn't supported yet, such as `tools`
 
 Thinking is off by default. Turn it on per request with `chat_template_kwargs.enable_thinking` or `reasoning_effort`, or for the server with `--thinking on`. The reasoning comes back in `reasoning_content`, or in `reasoning` with `--reasoning-field reasoning`. `thinking_token_budget` (or `reasoning_budget_tokens`) caps it, and when the budget runs out the engine closes the thinking block itself.
 
+To carry on from a partial reply, end `messages` with an assistant message holding the text so far and send `continue_final_message: true` with `add_generation_prompt: false`. The prompt then stops at the end of that text instead of closing the turn, and the reply holds only the new text.
+
 ### Special tokens: chat and raw completions differ
 
 On `/v1/chat/completions`, text inside messages is always ordinary text. A message that contains `<|im_start|>`, `<|im_end|>`, `<think>` or any other special token's text is tokenized as those characters, never as the special token. Only the chat template itself can write special tokens. So a user can't forge a system turn or close their own message by typing the markers. This guarantee covers the chat endpoint only.

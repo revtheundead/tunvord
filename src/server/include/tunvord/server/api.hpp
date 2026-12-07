@@ -58,6 +58,9 @@ struct ChatRequest {
     Json messages;  // normalised: text content as one string, `developer` as `system`
     bool enable_thinking = false;
     std::optional<std::size_t> thinking_budget;
+    // continue_final_message, as vLLM names it: the last message is an assistant's partial reply,
+    // and the model carries on from its last character instead of starting a new turn.
+    bool continue_final = false;
 };
 
 struct CompletionRequest {

@@ -529,7 +529,7 @@ void Server::Impl::chat(const httplib::Request& req, httplib::Response& res) {
     }
     chat::Inputs inputs;
     inputs.set("messages", parsed->messages);
-    inputs.set("add_generation_prompt", true);
+    inputs.set("add_generation_prompt", !parsed->continue_final);
     inputs.set("enable_thinking", parsed->enable_thinking);
     const std::time_t now = std::time(nullptr);
     std::tm local{};
@@ -543,6 +543,27 @@ void Server::Impl::chat(const httplib::Request& req, httplib::Response& res) {
                      "messages",
                      "invalid_request_error",
                      {}});
+    }
+    if (parsed->continue_final) {
+        // The prompt ends where the last message's text ends: the template's end-of-turn after it
+        // is cut, so the model carries on writing the same reply.
+        const int last = static_cast<int>(parsed->messages.size()) - 1;
+        std::size_t end = 0;
+        for (std::size_t b = 0; b < rendered->text.text.size(); ++b) {
+            const auto& o = rendered->origins[rendered->text.origin[b]];
+            if (o.input && o.message == last && o.field == "content") {
+                end = b + 1;
+            }
+        }
+        if (end == 0) {
+            return fail({400,
+                         "the chat template didn't write the last message's text, so it can't be continued",
+                         "messages",
+                         "invalid_request_error",
+                         {}});
+        }
+        rendered->text.text.resize(end);
+        rendered->text.origin.resize(end);
     }
     auto prompt = model::encode_prompt(engine.tokenizer(), *rendered);
     if (!prompt) {

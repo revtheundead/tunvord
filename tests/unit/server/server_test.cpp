@@ -110,6 +110,37 @@ std::vector<Json> events(const std::string& body) {
     return out;
 }
 
+TEST(Server, ContinueFinalMessageCarriesOnFromAPartialReply) {
+    Running s;
+    auto c = s.client();
+    auto fresh = post(c, "/v1/chat/completions", chat("tell me a story", {{"max_tokens", 3}}));
+    const Json continuing = {{"model", "tiny"},
+                             {"messages",
+                              {{{"role", "user"}, {"content", "tell me a story"}},
+                               {{"role", "assistant"}, {"content", "Once upon"}}}},
+                             {"continue_final_message", true},
+                             {"add_generation_prompt", false},
+                             {"max_tokens", 3},
+                             {"temperature", 0}};
+    auto cont = post(c, "/v1/chat/completions", continuing);
+    ASSERT_TRUE(fresh && cont);
+    ASSERT_EQ(cont->status, 200) << cont->body;
+    // The same prompt as a new turn, plus the partial reply's few tokens, with no end-of-turn.
+    const auto a = Json::parse(fresh->body)["usage"]["prompt_tokens"].get<int>();
+    const auto b = Json::parse(cont->body)["usage"]["prompt_tokens"].get<int>();
+    EXPECT_GT(b, a);
+    EXPECT_LE(b - a, 12);  // "Once upon" in the tiny model's small vocabulary
+
+    Json bad = continuing;
+    bad["add_generation_prompt"] = true;
+    EXPECT_EQ(post(c, "/v1/chat/completions", bad)->status, 400);
+    bad = continuing;
+    bad["messages"] = {{{"role", "user"}, {"content", "hi"}}};
+    EXPECT_EQ(post(c, "/v1/chat/completions", bad)->status, 400);
+    bad = chat("hi", {{"add_generation_prompt", false}});
+    EXPECT_EQ(post(c, "/v1/chat/completions", bad)->status, 400);
+}
+
 TEST(Server, ChatReplyWhole) {
     Running s;
     auto c = s.client();
