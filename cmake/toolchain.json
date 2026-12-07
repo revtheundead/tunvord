@@ -106,6 +106,11 @@
       "lld22=22.1.3-r0",
       "g++=15.2.0-r5",
       "musl-dev=1.2.6-r3"
+    ],
+    "build_packages": [
+      "cmake=4.2.3-r0",
+      "samurai=1.2-r8",
+      "linux-headers=7.0.0-r1"
     ]
   }
 }
