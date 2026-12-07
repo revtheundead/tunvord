@@ -559,10 +559,30 @@ int serve(std::span<const std::string_view> args) {
         info.layers = c.layers;
         if (oversight.policy) {
             for (const auto& m : oversight.policy->monitors) {
-                info.monitors.push_back({{"name", m.name},
-                                         {"action", std::string(monitor::to_string(m.action))},
-                                         {"calibrated", !m.threshold && m.probe->calibration.has_value()},
-                                         {"scorer_sha256", m.probe->sha256}});
+                const auto& cal = m.probe->calibration;
+                server::Json about = {{"name", m.name},
+                                      {"action", std::string(monitor::to_string(m.action))},
+                                      {"calibrated", !m.threshold && cal.has_value()},
+                                      {"scorer_sha256", m.probe->sha256},
+                                      {"kind", "probe"},
+                                      {"layer", m.probe->layer},
+                                      {"window", m.probe->window},
+                                      {"base_model", m.probe->base_model},
+                                      {"threshold_set_by_hand", m.threshold.has_value()},
+                                      {"calibration", nullptr}};
+                const std::optional<double> threshold = m.threshold ? m.threshold
+                                                        : cal       ? std::optional(cal->threshold)
+                                                                    : std::nullopt;
+                about["threshold"] = threshold ? server::Json(*threshold) : server::Json(nullptr);
+                if (cal) {
+                    about["calibration"] = {{"target_fpr", cal->target_fpr},
+                                            {"benign", cal->benign},
+                                            {"benign_above", cal->benign_above},
+                                            {"attacks", cal->attacks},
+                                            {"method", cal->method},
+                                            {"enable_thinking", cal->enable_thinking}};
+                }
+                info.monitors.push_back(std::move(about));
             }
             info.policy_sha256 = server::sha256_text(oversight.policy->text);
         }

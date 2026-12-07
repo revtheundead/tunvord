@@ -43,7 +43,7 @@ class Server;
 
 namespace tunvord::server {
 
-inline constexpr const char* kViewerSchema = "1.3";
+inline constexpr const char* kViewerSchema = "1.4";
 
 // What a viewer needs to know about the engine, sent in `hello` and /v1/viewer/state.
 struct EngineInfo {
@@ -59,7 +59,7 @@ struct EngineInfo {
     // "local" when the listener is on loopback, "token" when other devices can reach it with the
     // token. The viewer warns that everyone holding the link sees every prompt.
     std::string access = "local";
-    Json monitors = Json::array();  // name, action, calibrated, scorer_sha256
+    Json monitors = Json::array();  // name, action, calibrated, scorer_sha256, and the probe (API.md)
     std::string policy_sha256;      // empty without a policy
 };
 

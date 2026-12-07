@@ -4,7 +4,7 @@ What the engine is doing, for the web viewer and for any other client: a script,
 
 `tunvord serve` starts it on a second listener, `127.0.0.1:8081` by default, next to the OpenAI-compatible API on 8080. The same listener serves the viewer's page at `/`.
 
-Schema version **1.3**. Every response and the stream's `hello` event carry `"schema": "1.3"`. Minor versions only add optional fields and endpoints; 1.1 added `engine.access`, 1.2 added a request's `edited`, 1.3 added request tokens, labels and each monitor's `scorer_sha256`. A client should refuse a newer major version with a clear message.
+Schema version **1.4**. Every response and the stream's `hello` event carry `"schema": "1.4"`. Minor versions only add optional fields and endpoints; 1.1 added `engine.access`, 1.2 added a request's `edited`, 1.3 added request tokens, labels and each monitor's `scorer_sha256`, 1.4 each monitor's probe and calibration. A client should refuse a newer major version with a clear message.
 
 ## Access
 
@@ -82,7 +82,7 @@ Read from `/proc`, `/sys` and the engine once a second; the last 15 minutes are 
 
 | Endpoint | Returns |
 |---|---|
-| `GET /v1/viewer/state` | `engine`: `version`, `model`, `file_type` (quantisation), `backend`, `isa`, `threads`, `context`, `max_streams`, `layers`, `access` (`local` on loopback, `token` when other devices can connect), `started`; and `monitors`: `name`, `action`, `calibrated`, `scorer_sha256` |
+| `GET /v1/viewer/state` | `engine`: `version`, `model`, `file_type` (quantisation), `backend`, `isa`, `threads`, `context`, `max_streams`, `layers`, `access` (`local` on loopback, `token` when other devices can connect), `started`; and `monitors`: `name`, `action`, `calibrated`, `scorer_sha256`, `kind` (`probe`), `layer` (the layer it reads), `window`, `base_model`, `threshold` (the one in force, or null), `threshold_set_by_hand`, and `calibration` (null when there is none): `target_fpr`, `benign` and `benign_above` (calibration units, and how many scored above the threshold), `attacks`, `method`, `enable_thinking` |
 | `GET /v1/viewer/requests` | the 200 newest `requests`, newest first |
 | `GET /v1/viewer/system?since=T` | `samples` after time `T` (ms since 1970), oldest first; all 900 without `since` |
 | `GET /v1/viewer/requests/<id>/tokens` | the request's tokens, for the newest 32 requests: `tokens` (each `text` and `segment`, `prompt`, `thinking` or `answer`; a generated token also has `logprob` and `top`, its 5 likeliest alternatives as `[text, logprob]`), `prompt_tokens`, `layers`, `complete`, and per position `residual_norm` and `update_norm` (one number per layer: the residual stream's L2 norm after the layer, and the norm of what the layer added; layer 0's update is `null`, since the embedding isn't read; the last generated token has no row, since it is never fed back). `monitors`: each prompt monitor's `name`, `layer`, `skip`, `values` (each token's `w·h + b` from position `skip` on), `threshold`, `score` and `cause` (`[begin, end)`). Numbers have four significant digits. 404 once the request's tokens aren't kept |
