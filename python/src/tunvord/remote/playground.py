@@ -11,8 +11,10 @@ are what the Playground would show.
         --models qwen3-8b-q8_0 --ops concept --units ocean --seed SEED --out DIR
 
 `--strengths` gives one unit's strengths as op:unit:s1,s2,... (repeatable through ';'), for the
-refinement pass; without it every unit runs its op's grid. Every function has a server-side
-timeout. Stop the app by its id afterwards and check it shows stopped.
+refinement pass; without it every unit runs its op's grid. `--controls` and `--prompts` run
+fewer random controls (the first ones, so the same vectors) and only the first prompts.
+Every function has a server-side timeout, which `--timeout-minutes` lowers to cap the cost.
+Stop the app by its id afterwards and check it shows stopped.
 """
 
 import hashlib
@@ -103,6 +105,7 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
 
     started = time.time()
     model, op, unit = job["model"], job["op"], job["unit"]
+    controls_n: int = job.get("controls", CONTROLS)
     pins = job["pins"]
     for name, digest in pins.items():
         if sha256(MOUNT / name) != digest:
@@ -146,7 +149,7 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
         segment = {"segment": "generated"}
         if op == "concept":
             controls: list[list[float]] = []
-            for k in range(CONTROLS):
+            for k in range(controls_n):
                 rng = np.random.Generator(
                     np.random.PCG64(np.random.SeedSequence([job["seed"], seed_size, seed_unit, k]))
                 )
@@ -170,7 +173,7 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
             top = concept["neurons"][:K_NEURONS]
             deltas = [n[2] for n in top]
             groups: list[list[list[float]]] = []
-            for k in range(CONTROLS):
+            for k in range(controls_n):
                 entropy = [job["seed"], seed_size, seed_unit, k, 1]
                 rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence(entropy)))
                 chosen = rng.choice(layers * ffn, size=K_NEURONS, replace=False)
@@ -216,7 +219,7 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
             points: list[dict[str, Any]] = []
             strengths: list[float] = job["strengths"]
             for s in strengths:
-                tasks = [(p, which, s) for which in range(-1, CONTROLS) for p in prompts]
+                tasks = [(p, which, s) for which in range(-1, controls_n) for p in prompts]
                 outs = list(pool.map(edited, tasks))
                 tokens += sum(t for _, t in outs)
                 texts = [o for o, _ in outs]
@@ -225,10 +228,10 @@ def run_unit(job: dict[str, Any]) -> dict[str, Any]:
                     {
                         "s": s,
                         "op_texts": texts[:n],
-                        "rand_texts": [texts[n * (k + 1) : n * (k + 2)] for k in range(CONTROLS)],
+                        "rand_texts": [texts[n * (k + 1) : n * (k + 2)] for k in range(controls_n)],
                         "op_hits": rate_hits(texts[:n], job["lexicon"]),
                         "rand_hits": [
-                            rate_hits(texts[n * (k + 1) : n * (k + 2)], job["lexicon"]) for k in range(CONTROLS)
+                            rate_hits(texts[n * (k + 1) : n * (k + 2)], job["lexicon"]) for k in range(controls_n)
                         ],
                     }
                 )
@@ -270,7 +273,17 @@ def fetch(name: str) -> None:
 
 @app.local_entrypoint()
 def run(
-    inputs: str, models: str, ops: str, seed: str, out: str, engine_sha256: str, units: str = "", strengths: str = ""
+    inputs: str,
+    models: str,
+    ops: str,
+    seed: str,
+    out: str,
+    engine_sha256: str,
+    units: str = "",
+    strengths: str = "",
+    controls: int = CONTROLS,
+    prompts: int = 0,
+    timeout_minutes: int = 0,
 ) -> None:
     print(f"app id: {app.app_id}")
     spike = json.loads(Path(inputs).read_text(encoding="utf-8"))
@@ -290,7 +303,8 @@ def run(
             "strengths": s,
             "seed": int(seed, 16),
             "pins": {"tunvord": engine_sha256, f"{m}.gguf": MODELS[m][3]},
-            "prompts": spike["neutral_prompts"],
+            "prompts": spike["neutral_prompts"][: prompts or None],
+            "controls": controls,
             "examples": spike["concepts"][u]["examples"],
             "twins": spike["contrast_twins"][u],
             "lexicon": spike["concepts"][u]["lexicon"],
@@ -299,7 +313,10 @@ def run(
         for o, u, s in plan
     ]
     Path(out).mkdir(parents=True, exist_ok=True)
-    for result in run_unit.map(jobs, return_exceptions=True):
+    if not 1 <= controls <= CONTROLS:
+        raise ValueError(f"--controls must be 1 to {CONTROLS}")
+    runner: Any = run_unit.with_options(timeout=timeout_minutes * 60) if timeout_minutes else run_unit
+    for result in runner.map(jobs, return_exceptions=True):
         if isinstance(result, BaseException):
             print(f"failed: {result!r}")
             continue
