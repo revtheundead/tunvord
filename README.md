@@ -2,7 +2,7 @@
 
 tunvord is a CPU inference engine for language models, with an interactive playground for model internals and built-in safety monitoring. It is written from scratch in C++23 for x86-64 and Arm64.
 
-**Status:** the engine, its first monitor, the viewer and the playground work today: see the [roadmap](#roadmap) for what is next. There are no releases yet, so you build from source. The release workflow builds static binaries for Linux x86-64 and Arm64, which also run on Windows through WSL.
+**Status:** the engine, its first monitor, the viewer and the playground work today: see the [roadmap](#roadmap) for what is next. v0.1.0 is an early pre-release: static binaries for Linux x86-64 and Arm64, which also run on Windows through WSL. The API, the flags and the file formats may still change between 0.x versions.
 
 ## What works today
 
@@ -20,6 +20,29 @@ tunvord is a CPU inference engine for language models, with an interactive playg
 - **Two gates.** The monitor gate fails a change that moves the monitor's decisions, using [Hulder](https://pypi.org/project/hulder/)'s statistical check. The output gate measures how far a quantised file moves the model's next-token distributions, against llama.cpp on the same file. See [Gates](#gates).
 
 ## Quickstart
+
+### From a release
+
+Download the archive for your CPU from [Releases](https://github.com/revtheundead/tunvord/releases) (`linux-x86_64` or `linux-aarch64`), then:
+
+```bash
+tar -xzf tunvord-0.1.0-linux-x86_64.tar.gz
+cd tunvord-0.1.0-linux-x86_64
+./tunvord pull qwen3-0_6b-q8_0
+./tunvord serve --model qwen3-0_6b-q8_0
+```
+
+Open `http://127.0.0.1:8081` for the viewer. To verify the download first, in the folder holding the archive, `SHA256SUMS` and `SHA256SUMS.sigstore.json`, with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) and the [GitHub CLI](https://cli.github.com/):
+
+```bash
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity https://github.com/revtheundead/tunvord/.github/workflows/release.yml@refs/tags/v0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+gh attestation verify tunvord-0.1.0-linux-x86_64.tar.gz --repo revtheundead/tunvord
+```
+
+### From source
 
 On Ubuntu 24.04. Other distributions need GCC 14, Python 3 and CA certificates. CMake and Ninja are pinned: the first `python3` command downloads them, checks their SHA-256 and unpacks them into `.cache/`.
 

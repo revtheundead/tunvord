@@ -4,8 +4,25 @@ All notable changes are recorded here, in the format of [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-07
+
+**An early pre-release.** This is the first build of tunvord with downloadable binaries. It is for trying the engine, the viewer and the playground, not for production: the HTTP API, the CLI flags and the file formats may still change between 0.x versions, and only Qwen3 models are supported. The binaries are static and run on Linux x86-64 and Arm64, and on Windows through WSL. Each file is signed with cosign and has a build provenance attestation; the README shows how to verify them.
+
 ### Added
 
+- Static release binaries for Linux x86-64 and Arm64 with the viewer embedded, built on GitHub's runners, signed with cosign and attested.
+- The viewer: a second listener (`127.0.0.1:8081` by default) serves a page with five tabs (Overview, Inspect, Monitors, Chat and Playground) and a documented viewer API (`viewer/API.md`), built for phones as well as desktops. Beyond localhost it asks for a token, printed by `serve` in the viewer's URL and as a QR code.
+- The viewer API lists the connected clients (`GET /v1/viewer/clients`) and the newest requests, running ones included (`GET /v1/viewer/requests`), and streams them with a once-a-second `system` sample: decode and prefill rates, memory, the KV cache, CPU use and the process's counters.
+- Inspect: each token's confidence and alternatives, the monitor's score per token and the span that caused an alarm, the residual stream's norm per layer, and labelling a request as a false alarm or a missed attack.
+- Monitors: each monitor's probe, threshold and calibration, and whether a threshold also decides requests in the other thinking mode, when that was checked.
+- Chat: replies tinted by the model's confidence, forks from any token to one of its alternatives, and edits and forks that keep the earlier reply as a branch. A reply can continue from a partial assistant message (`continue_final_message`).
+- The Playground: ops that add a concept direction, switch off or scale chosen neurons, or carry activations over from another prompt, at chosen layers and positions, compared side by side with the unedited reply, with the first difference marked and the low-fluency strengths shaded for Qwen3-1.7B. Ops are saved as behaviour files, named by their sha256, and can apply to Chat.
+- Concept directions are built with progress shown (`?progress=1`) and cached on disk per model file (`--concept-cache`, `--no-concept-cache`).
+- Control vectors in llama.cpp's GGUF format: import with its scale and layer range, and export, tested byte for byte on a file made by llama.cpp's `cvector-generator`.
+- A monitor's result says when an op changed the prompt it reads: its threshold isn't calibrated for edited prompts, so the request is marked uncalibrated rather than passed.
+- Recorded sessions: `npm run record` saves one from a running engine, any viewer can replay it, and `npm run build:demo` builds a static demo page that replays one with no engine.
+- A prompt-attack probe for Qwen3-1.7B, calibrated with thinking off and checked with thinking on.
+- Qwen3-8B Q8_0 in `tunvord pull`.
 - Qwen3 inference from GGUF files (BF16, Q8_0, Q6_K and Q4_K tensors), checked against Hugging Face transformers.
 - AVX2 and NEON kernels (with Arm dot-product instructions where the CPU has them) for the matrix products and attention, bit-identical to the scalar reference.
 - `tunvord capture` writes a model's hidden states for a file of prompts, and `tunvord score` scores prompts with a linear probe. Probe files are safetensors with a manifest; the engine checks them when it loads them.
@@ -15,3 +32,6 @@ All notable changes are recorded here, in the format of [Keep a Changelog](https
 - The monitor gate in CI, which compares rescored prompts bit for bit and runs `hulder check` on changed scores, and the output gate (`tunvord.gate.output`), mean KL and top-1 against BF16.
 - An OpenAI-compatible HTTP server (`tunvord serve`), and `tunvord pull`, `verify` and `models`.
 - Repository scaffold: CMake presets, pinned build tools, unit test and benchmark skeletons, the Python package and its reference harness, and CI.
+
+[Unreleased]: https://github.com/revtheundead/tunvord/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/revtheundead/tunvord/releases/tag/v0.1.0
