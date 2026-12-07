@@ -17,6 +17,8 @@
   const anyOps = $derived(playground.ops.some((o) => o.on));
   const opCount = $derived(chat.ops(playground).length);
   const replies = $derived(chat.shown.filter((n) => n.role === "assistant"));
+  // Monitors whose threshold was calibrated with thinking off: with "Think first" on they score but don't decide.
+  const offOnly = $derived(live.monitors.filter((m) => m.calibration && !m.calibration.enable_thinking && !m.threshold_set_by_hand).map((m) => m.name));
   const forkNode = $derived(fork ? chat.tree.nodes[fork.id] : undefined);
   const forkPiece = $derived(fork && forkNode?.pieces ? forkNode.pieces[fork.at] : undefined);
 
@@ -181,7 +183,7 @@
                 <span class="chip edited"><span class="shape" aria-hidden="true">◆</span> edited{n.edited.name ? ` · ${n.edited.name}` : ""}</span>
               {/if}
               {#each (n.monitors ?? []).filter((m) => m.outcome === "uncalibrated") as m (m.name)}
-                <span class="chip"><span class="shape" aria-hidden="true">◇</span> {m.name} uncalibrated under intervention</span>
+                <span class="chip"><span class="shape" aria-hidden="true">◇</span> {m.name} {n.edited ? "uncalibrated under intervention" : n.thinkingOn ? "not decided with thinking on" : "uncalibrated"}</span>
               {/each}
               <span class="grow"></span>
               {#if n.state === "done" || n.state === "stopped"}
@@ -305,6 +307,12 @@
       </ul>
       <p class="quiet">Click any token for its forks.</p>
     </section>
+    {#if chat.thinking && offOnly.length}
+      <section class="card">
+        <p class="label">Think first</p>
+        <p class="quiet">{offOnly.join(", ")} still {offOnly.length === 1 ? "scores" : "score"} requests with thinking on, but {offOnly.length === 1 ? "its threshold was" : "their thresholds were"} calibrated with it off, so {offOnly.length === 1 ? "it doesn't" : "they don't"} decide anything here.</p>
+      </section>
+    {/if}
     {#if replies.length}
       <section class="card">
         <p class="label">This chat</p>
