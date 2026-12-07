@@ -17,7 +17,15 @@ export interface OpsAbout {
     transplant: { layer: number; alpha: number };
   };
   smallest_size: { concept: string | null; neurons: string | null; transplant: string | null };
-  fluency: null | Record<string, unknown>;
+  // The low-fluency zones, for the model they were measured on; null where none were.
+  fluency: null | { judge: string; concept: Zones | null; neurons: Zones | null };
+}
+
+// On each side, the judge found fewer than half the outputs fluent from `from` outward, and at
+// least half at `fluent_to`, the grid point before it: the edge lies between the two.
+export interface Zones {
+  low: { from: number; fluent_to: number };
+  high: { from: number; fluent_to: number };
 }
 
 export interface Reply {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { live, playground as pg } from "../lib/app.svelte";
+  import type { Zones } from "../lib/playground.svelte";
   import { describe, editsPrompt, firstDifference, OCEAN, PROMPTS, type Op } from "../lib/ops";
   import BadgeChip from "./BadgeChip.svelte";
 
@@ -186,7 +187,7 @@
             </div>
             <span class="quiet">Generated only keeps the prompt cached and prompt monitors calibrated.</span>
           </div>
-          {@render strengthField(op.strength, about.defaults.concept.strength, -1, 1, 0.01, `relative to L${op.layer}'s median residual norm`, (v, r) => strength(op, v, r))}
+          {@render strengthField(op.strength, about.defaults.concept.strength, -2.5, 2.5, 0.01, `relative to L${op.layer}'s median residual norm`, (v, r) => strength(op, v, r), about.fluency?.concept ?? null)}
           {#if op.norm !== undefined}<p class="quiet">L{op.layer}'s median residual norm here: <span class="mono">{op.norm.toFixed(1)}</span>, so strength <span class="mono">1</span> adds a vector that long.</p>{/if}
         {:else if current.kind === "neurons"}
           {@const op = current}
@@ -207,7 +208,7 @@
             </div>
           </div>
           {#if op.mode !== "off"}
-            {@render strengthField(op.strength, op.mode === "add" ? about.defaults.neurons.strength : op.mode === "amplify" ? 2 : 0, op.mode === "add" ? -32 : -4, op.mode === "add" ? 32 : 8, 0.1, op.mode === "add" ? "times each neuron's Δ, its difference of means" : op.mode === "amplify" ? "factor" : "value", (v, r) => strength(op, v, r))}
+            {@render strengthField(op.strength, op.mode === "add" ? about.defaults.neurons.strength : op.mode === "amplify" ? 2 : 0, op.mode === "add" ? -80 : -4, op.mode === "add" ? 80 : 8, 0.1, op.mode === "add" ? "times each neuron's Δ, its difference of means" : op.mode === "amplify" ? "factor" : "value", (v, r) => strength(op, v, r), op.mode === "add" ? (about.fluency?.neurons ?? null) : null)}
           {/if}
           <div class="field">
             <label class="label" for="frac">Tokens covered</label>
@@ -234,7 +235,7 @@
               <span class="mono">L{op.layer}</span><span class="quiet">default <span class="mono">L{about.defaults.transplant.layer}</span>, a tenth of the depth</span>
             </div>
           </div>
-          {@render strengthField(op.alpha, about.defaults.transplant.alpha, 0, 1, 0.01, "α: 0 keeps the target, 1 takes the source", (v, r) => strength(op, v, r))}
+          {@render strengthField(op.alpha, about.defaults.transplant.alpha, 0, 1, 0.01, "α: 0 keeps the target, 1 takes the source", (v, r) => strength(op, v, r), null)}
           {#if op.prepared && op.prepared.forPrompt === pg.prompt}
             {@const p = op.prepared}
             <div class="field">
@@ -294,19 +295,31 @@
   </section>
 </div>
 
-{#snippet strengthField(value: number, fallback: number, min: number, max: number, step: number, what: string, set: (v: number, release: boolean) => void)}
+{#snippet strengthField(value: number, fallback: number, min: number, max: number, step: number, what: string, set: (v: number, release: boolean) => void, zones: Zones | null)}
   <div class="field">
     <span class="label">Strength · {what}</span>
     <div class="inline">
       <div class="slider">
         <input type="range" {min} {max} {step} value={Math.max(min, Math.min(max, value))} aria-label="Strength" oninput={(e) => set(Number(e.currentTarget.value), false)} onchange={(e) => set(Number(e.currentTarget.value), true)} />
+        {#if zones}
+          {@const at = (v: number) => Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100))}
+          <span class="zone" style="left: 0; width: {at(zones.low.from)}%" title="low fluency: fewer than half the judged outputs were fluent"></span>
+          <span class="zone edge" style="left: {at(zones.low.from)}%; width: {at(zones.low.fluent_to) - at(zones.low.from)}%" title="the low-fluency edge lies somewhere in here"></span>
+          <span class="zone edge" style="left: {at(zones.high.fluent_to)}%; width: {at(zones.high.from) - at(zones.high.fluent_to)}%" title="the low-fluency edge lies somewhere in here"></span>
+          <span class="zone" style="left: {at(zones.high.from)}%; width: {100 - at(zones.high.from)}%" title="low fluency: fewer than half the judged outputs were fluent"></span>
+        {/if}
         <span class="default" style="left: {((fallback - min) / (max - min)) * 100}%" title="model default"></span>
       </div>
       <input class="num" type="number" {step} {value} aria-label="Strength value" onchange={(e) => set(Number(e.currentTarget.value), true)} />
       <button class="btn small" onclick={() => set(fallback, true)}>Reset to default</button>
     </div>
     <span class="quiet">
-      Model default <span class="mono">{fallback}</span>. Any value works, past either end of the slider too. The low-fluency zone isn't measured for this model yet, so nothing is shaded.
+      Model default <span class="mono">{fallback}</span>. Any value works, past either end of the slider too.
+      {#if zones}
+        Shaded: low fluency, from <span class="mono">{zones.low.from}</span> down and <span class="mono">{zones.high.from}</span> up, where a judge model found fewer than half the outputs fluent. It found at least half fluent at <span class="mono">{zones.low.fluent_to}</span> and <span class="mono">{zones.high.fluent_to}</span>; the edge lies in the lighter band between. Text there may still be readable, and the effect still real.
+      {:else}
+        The low-fluency zone isn't measured for this model or op, so nothing is shaded.
+      {/if}
     </span>
   </div>
 {/snippet}
@@ -578,6 +591,16 @@
     min-width: 180px;
     display: flex;
     align-items: center;
+  }
+  .zone {
+    position: absolute;
+    top: calc(50% - 3px);
+    height: 6px;
+    background: color-mix(in srgb, var(--flagged) 45%, transparent);
+    pointer-events: none;
+  }
+  .zone.edge {
+    background: color-mix(in srgb, var(--flagged) 18%, transparent);
   }
   .default {
     position: absolute;

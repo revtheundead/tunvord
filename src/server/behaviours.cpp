@@ -1,11 +1,13 @@
 #include "behaviours.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <ctime>
 #include <numeric>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -38,17 +40,43 @@ std::string bytes_sha256(const void* data, std::size_t size) {
 
 // The model defaults: the lowest strength where the spike found the effect specific,
 // per base model. A model not measured yet starts from Qwen3-1.7B's, and says so.
+// The low-fluency zone on one side of a strength: from `from` outward, the fluency judge found
+// fewer than half the outputs fluent. `fluent_to` is the grid point before it, where at least half
+// were, so the edge lies somewhere between the two.
+struct Zone {
+    double from;
+    double fluent_to;
+};
+struct Fluency {
+    Zone low;
+    Zone high;
+};
 struct Defaults {
     std::string_view measured_on;
     double concept_strength;
     double neuron_strength;
     std::size_t neuron_count;
     double transplant_alpha;
+    // Measured by the fluency judge on spike run 2's outputs; empty where it hasn't been.
+    std::optional<Fluency> concept_fluency;
+    std::optional<Fluency> neuron_fluency;
 };
 constexpr std::array kDefaults = {
-    std::pair<std::string_view, Defaults>{"Qwen3-1.7B", {"Qwen3-1.7B", 0.27, 9.5, 10, 1.0}},
-    std::pair<std::string_view, Defaults>{"Qwen3-4B", {"Qwen3-4B", 0.34, 8.7, 10, 1.0}},
+    std::pair<std::string_view, Defaults>{
+        "Qwen3-1.7B",
+        {"Qwen3-1.7B", 0.27, 9.5, 10, 1.0, Fluency{{-2.0, -1.0}, {2.0, 1.0}},
+         Fluency{{-32.0, -16.0}, {64.0, 32.0}}}},
+    std::pair<std::string_view, Defaults>{"Qwen3-4B",
+                                          {"Qwen3-4B", 0.34, 8.7, 10, 1.0, std::nullopt, std::nullopt}},
 };
+
+Json zones(const std::optional<Fluency>& f) {
+    if (!f) {
+        return nullptr;
+    }
+    const auto side = [](const Zone& z) { return Json{{"from", z.from}, {"fluent_to", z.fluent_to}}; };
+    return {{"low", side(f->low)}, {"high", side(f->high)}};
+}
 
 const Defaults& defaults_for(std::string_view base) {
     for (const auto& [name, d] : kDefaults) {
@@ -734,8 +762,12 @@ Json Behaviours::about() const {
             {"alpha", d.transplant_alpha}}}}},
         // The smallest model each op is known to work on (spike run 2); null: not yet known.
         {"smallest_size", {{"concept", nullptr}, {"neurons", nullptr}, {"transplant", "Qwen3-1.7B"}}},
-        // The low-fluency zone isn't measured for any model yet: it needs the fluency judge.
-        {"fluency", nullptr}};
+        // The low-fluency zones, only for the model they were measured on: null otherwise.
+        {"fluency", measured && (d.concept_fluency || d.neuron_fluency)
+                        ? Json{{"judge", "Qwen/Qwen2.5-7B-Instruct"},
+                               {"concept", zones(d.concept_fluency)},
+                               {"neurons", zones(d.neuron_fluency)}}
+                        : Json(nullptr)}};
 }
 
 }  // namespace tunvord::server

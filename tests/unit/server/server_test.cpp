@@ -926,7 +926,11 @@ TEST(Server, OpsDescribeTheModel) {
     auto r = c.Get("/v1/tunvord/ops");
     ASSERT_TRUE(r);
     ASSERT_EQ(r->status, 200) << r->body;
-    EXPECT_TRUE(Json::parse(r->body).is_object());
+    const Json about = Json::parse(r->body);
+    ASSERT_TRUE(about.is_object());
+    // The test model isn't one the defaults were measured on, so no zone is claimed for it.
+    EXPECT_FALSE(about["defaults"]["measured_here"].get<bool>());
+    EXPECT_TRUE(about["fluency"].is_null());
 }
 
 TEST(Monitors, AnEditedPromptIsReadButNotCalibrated) {

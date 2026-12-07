@@ -118,7 +118,7 @@ A tensor is a list of numbers, or the `sha256:` reference one of the endpoints b
 
 | Endpoint | Does |
 |---|---|
-| `GET /v1/tunvord/ops` | the model's `base_model`, `layers`, `hidden`, `ffn`, and each op's `defaults`, with the model they were measured on |
+| `GET /v1/tunvord/ops` | the model's `base_model`, `layers`, `hidden`, `ffn`, and each op's `defaults`, with the model they were measured on; and `fluency`, the low-fluency zones, or null where they weren't measured on this model: per op (`concept`, and `neurons` in `add` mode), a `low` and a `high` side, each with `from` (from there outward, a judge model found fewer than half the outputs fluent) and `fluent_to` (the grid point before it, where at least half were) |
 | `POST /v1/tunvord/concepts` | from `examples` and contrasting `twins` (and an optional `layer`): the `direction` (a reference), `norm`, `site`, and the 100 `neurons` that differ most, as `[layer, index, delta, z]` |
 | `POST /v1/tunvord/transplants` | from a `source` prompt and the target's `messages` (and optional `layer`, `source_span`, `target_span`): `begin`, `rows`, `source` (a reference), both prompts' tokens and the `links` between them. Without spans it takes the words that differ |
 | `POST /v1/tunvord/behaviours` | stores a manifest (`application/json`), a behaviour file or a llama.cpp control vector (GGUF), and returns its `sha256` and manifest. A control vector becomes one `vector` op per layer on `all` positions, as llama.cpp applies it; the optional query parameters `scale`, `layer_start` and `layer_end` mean what `--control-vector-scaled` and `--control-vector-layer-range` mean there, and `name` names it |
