@@ -28,7 +28,7 @@ import modal
 VOLUME_NAME = "tunvord-probes"
 MOUNT = Path("/vol")
 CORES = 4
-MODEL = "qwen3-0_6b-q8_0"  # the name the score files carry
+MODEL = "qwen3-0_6b-q8_0"  # the first model, kept at the volume's root; others live under models/<name>/
 # Modal's client is only partly typed at these calls, so they go through Any.
 _from_registry: Any = modal.Image.from_registry  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 image: modal.Image = (
@@ -48,26 +48,32 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def part_dir(run: str, role: str, part: int) -> Path:
-    return MOUNT / "capture" / run / role / f"part-{part:02d}"
+def root(model: str) -> Path:
+    """Where a model's engine, file, data and captures live on the volume."""
+    return MOUNT if model == MODEL else MOUNT / "models" / model
+
+
+def part_dir(run: str, role: str, part: int, model: str = MODEL) -> Path:
+    return root(model) / "capture" / run / role / f"part-{part:02d}"
 
 
 @app.function(cpu=CORES, memory=4096, timeout=60 * 60, volumes=VOLUMES)
 def capture_part(
-    run: str, role: str, part: int, of: int, layers: str, engine_version: str, pins: dict[str, str]
+    run: str, role: str, part: int, of: int, layers: str, engine_version: str, pins: dict[str, str], model: str = MODEL
 ) -> dict[str, Any]:
+    at = root(model)
     for name, digest in pins.items():
-        if sha256(MOUNT / name) != digest:
+        if sha256(at / name) != digest:
             raise ValueError(f"{name} on the volume doesn't match its SHA-256")
     started = time.time()
-    lines = (MOUNT / "data" / f"{role}.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
-    out = part_dir(run, role, part)
+    lines = (at / "data" / f"{role}.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    out = part_dir(run, role, part, model)
     with tempfile.TemporaryDirectory() as scratch:
         mine = Path(scratch) / "in.jsonl"
         mine.write_text("".join(lines[part::of]), encoding="utf-8")
         # fmt: off
         subprocess.run(
-            [MOUNT / "tunvord", "capture", "--model", MOUNT / "model.gguf", "--layers", layers,
+            [at / "tunvord", "capture", "--model", at / "model.gguf", "--layers", layers,
              "--input", mine, "--output", out, "--threads", str(CORES), "--isa", "avx2",
              "--engine-version", engine_version],
             check=True,
@@ -81,38 +87,45 @@ def capture_part(
 
 @app.function(cpu=CORES, memory=4096, timeout=60 * 60, volumes=VOLUMES)
 def score_part(
-    probe: bytes, lines: str, engine_version: str, pins: dict[str, str], threads: int, options: list[str]
+    probe: bytes,
+    lines: str,
+    engine_version: str,
+    pins: dict[str, str],
+    threads: int,
+    options: list[str],
+    model: str = MODEL,
 ) -> str:
+    at = root(model)
     for name, digest in pins.items():
-        if sha256(MOUNT / name) != digest:
+        if sha256(at / name) != digest:
             raise ValueError(f"{name} on the volume doesn't match its SHA-256")
-    engine = next(MOUNT / name for name in pins if name != "model.gguf")
+    engine = next(at / name for name in pins if name != "model.gguf")
     with tempfile.TemporaryDirectory() as scratch:
-        at = Path(scratch)
-        (at / "probe").write_bytes(probe)
-        (at / f"{MODEL}.gguf").symlink_to(MOUNT / "model.gguf")
-        (at / "in.jsonl").write_text(lines, encoding="utf-8")
+        work = Path(scratch)
+        (work / "probe").write_bytes(probe)
+        (work / f"{model}.gguf").symlink_to(at / "model.gguf")
+        (work / "in.jsonl").write_text(lines, encoding="utf-8")
         # fmt: off
         subprocess.run(
-            [engine, "score", "--model", at / f"{MODEL}.gguf", "--probe", at / "probe",
-             "--input", at / "in.jsonl", "--output", at / "out.jsonl", "--threads", str(threads), "--isa", "avx2",
+            [engine, "score", "--model", work / f"{model}.gguf", "--probe", work / "probe",
+             "--input", work / "in.jsonl", "--output", work / "out.jsonl", "--threads", str(threads), "--isa", "avx2",
              "--engine-version", engine_version, *options],
             check=True,
         )
         # fmt: on
-        return (at / "out.jsonl").read_text(encoding="utf-8")
+        return (work / "out.jsonl").read_text(encoding="utf-8")
 
 
-@app.function(cpu=CORES, memory=24 * 1024, timeout=2 * 60 * 60, volumes=VOLUMES)
+@app.function(cpu=CORES, memory=32 * 1024, timeout=3 * 60 * 60, volumes=VOLUMES)
 def train_layer(
-    run: str, layer: int, windows: str, decays: str, parts: int, epochs: int, seed: int
+    run: str, layer: int, windows: str, decays: str, parts: int, epochs: int, seed: int, model: str = MODEL
 ) -> dict[str, bytes]:
     from tunvord.probes import train as trainer
 
     out = Path(tempfile.mkdtemp())
     runs = run.split(",")
-    train_dirs = [str(part_dir(r, "train", p)) for r in runs for p in range(parts)]
-    validation_dirs = [str(part_dir(r, "validation", p)) for r in runs for p in range(parts)]
+    train_dirs = [str(part_dir(r, "train", p, model)) for r in runs for p in range(parts)]
+    validation_dirs = [str(part_dir(r, "validation", p, model)) for r in runs for p in range(parts)]
     # fmt: off
     trainer.main(["--train", *train_dirs, "--validation", *validation_dirs, "--out", str(out),
                   "--layers", str(layer), "--windows", windows, "--decays", decays,
@@ -122,28 +135,30 @@ def train_layer(
 
 
 @app.local_entrypoint()
-def upload(engine: str, model: str, data: str) -> None:
+def upload(engine: str, model: str, data: str, name: str = MODEL) -> None:
+    """`name` is the model's name; a model other than the first goes under models/<name>/."""
     print(f"app id: {app.app_id}")
     pins = {"tunvord": sha256(Path(engine)), "model.gguf": sha256(Path(model))}
+    at = "/" + str(root(name).relative_to(MOUNT)) + "/" if name != MODEL else "/"
     with volume.batch_upload(force=True) as upload_batch:
         batch: Any = upload_batch
-        batch.put_file(engine, "/tunvord")
-        batch.put_file(model, "/model.gguf")
+        batch.put_file(engine, f"{at}tunvord")
+        batch.put_file(model, f"{at}model.gguf")
         for role in ("train", "validation"):
             path = Path(data) / f"{role}.jsonl"
-            batch.put_file(str(path), f"/data/{role}.jsonl")
+            batch.put_file(str(path), f"{at}data/{role}.jsonl")
             pins[f"data/{role}.jsonl"] = sha256(path)
         Path(data, "pins.json").write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
-        batch.put_file(str(Path(data, "pins.json")), "/pins.json")
+        batch.put_file(str(Path(data, "pins.json")), f"{at}pins.json")
     print(json.dumps(pins, indent=2))
 
 
 @app.local_entrypoint()
-def capture(run: str, data: str, engine_version: str, layers: str, parts: int) -> None:
+def capture(run: str, data: str, engine_version: str, layers: str, parts: int, name: str = MODEL) -> None:
     print(f"app id: {app.app_id}")
     pins = json.loads(Path(data, "pins.json").read_text(encoding="utf-8"))
     jobs = [
-        (run, role, part, parts, layers, engine_version, pins)
+        (run, role, part, parts, layers, engine_version, pins, name)
         for role in ("train", "validation")
         for part in range(parts)
     ]
@@ -163,6 +178,7 @@ def score(
     engine: str = "",
     threads: int = CORES,
     options: str = "",
+    name: str = MODEL,
 ) -> None:
     """The score file `tunvord score` would write for `inputs`, its lines in the same order.
 
@@ -175,13 +191,15 @@ def score(
         digest = sha256(Path(engine))
         with volume.batch_upload(force=True) as upload_batch:
             batch: Any = upload_batch
-            batch.put_file(engine, f"/engines/{digest}")
+            prefix = "" if name == MODEL else f"/models/{name}"
+            batch.put_file(engine, f"{prefix}/engines/{digest}")
         del pins["tunvord"]
         pins[f"engines/{digest}"] = digest
     lines = Path(inputs).read_text(encoding="utf-8").splitlines(keepends=True)
     content = Path(probe).read_bytes()
     jobs = [
-        (content, "".join(lines[part::parts]), engine_version, pins, threads, options.split()) for part in range(parts)
+        (content, "".join(lines[part::parts]), engine_version, pins, threads, options.split(), name)
+        for part in range(parts)
     ]
     results: list[list[str]] = [r.splitlines(keepends=True) for r in score_part.starmap(jobs)]
     if len({r[0] for r in results}) != 1:
@@ -192,12 +210,20 @@ def score(
 
 @app.local_entrypoint()
 def train(
-    run: str, layers: str, windows: str, decays: str, parts: int, out: str, epochs: int = 30, seed: int = 0
+    run: str,
+    layers: str,
+    windows: str,
+    decays: str,
+    parts: int,
+    out: str,
+    epochs: int = 30,
+    seed: int = 0,
+    name: str = MODEL,
 ) -> None:
     """`--run` may name several captures, separated by commas; they train together."""
     print(f"app id: {app.app_id}")
     chosen = [int(v) for v in layers.split(",")]
-    jobs = [(run, layer, windows, decays, parts, epochs, seed) for layer in chosen]
+    jobs = [(run, layer, windows, decays, parts, epochs, seed, name) for layer in chosen]
     for layer, files in zip(chosen, train_layer.starmap(jobs), strict=True):
         directory = Path(out) / f"layer{layer}"
         directory.mkdir(parents=True, exist_ok=True)
