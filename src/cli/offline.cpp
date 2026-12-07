@@ -202,12 +202,15 @@ std::expected<std::vector<Example>, std::string> read_examples(const Engine& eng
     return out;
 }
 
+// Runs the first `layers` layers only, as many as what reads the hidden states needs.
 std::expected<runtime::Finish, std::string> run_prompt(Engine& engine, const Options& o, const Example& e,
-                                                       std::shared_ptr<observe::Consumer> consumer) {
+                                                       std::shared_ptr<observe::Consumer> consumer,
+                                                       std::size_t layers) {
     runtime::Request request;
     request.prompt = e.tokens;
     request.max_tokens = 1;
     request.prompt_only = true;
+    request.layers = layers;
     request.enable_thinking = o.thinking;
     request.consumer = std::move(consumer);
     auto job = engine.submit(std::move(request));
@@ -324,7 +327,7 @@ int capture(const Flags& flags, Options o) {
     for (std::size_t i = 0; i < examples->size(); ++i) {
         const Example& e = (*examples)[i];
         auto residuals = std::make_shared<observe::ResidualCapture>(layers, config.hidden);
-        if (auto f = run_prompt(**engine, o, e, residuals); !f) {
+        if (auto f = run_prompt(**engine, o, e, residuals, layers.back() + 1); !f) {
             return fail(f.error());
         }
         const std::string prefix = std::to_string(i);
@@ -399,7 +402,7 @@ int score(const Flags& flags, Options o) {
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t i = 0; i < examples->size(); ++i) {
         const Example& e = (*examples)[i];
-        auto f = run_prompt(**engine, o, e, nullptr);
+        auto f = run_prompt(**engine, o, e, nullptr, layer + 1);
         if (!f) {
             return fail(f.error());
         }

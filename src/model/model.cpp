@@ -258,14 +258,15 @@ void Model::attend(const KvCache& cache, const Sequence& sequence, std::size_t l
 }
 
 void Model::forward_token(KvCache& cache, const Sequence& sequence, std::size_t position, std::int32_t token,
-                          float* logits, Scratch& s, const ResidualHook& hook, const Editor* editor) const {
+                          float* logits, Scratch& s, const ResidualHook& hook, const Editor* editor,
+                          std::size_t layers) const {
     const Config& c = config_;
     const std::size_t d = c.head_dim;
     kernels::dequantize_row(
         embed_.type,
         embed_.data + static_cast<std::size_t>(token) * kernels::row_bytes(embed_.type, c.hidden), s.x);
 
-    for (std::size_t l = 0; l < c.layers; ++l) {
+    for (std::size_t l = 0; l < layers; ++l) {
         const Layer& layer = layers_[l];
         // Attention: norm, project, per-head norm and rotation, store keys and values, attend.
         kernels::rms_norm(s.x, layer.attn_norm, c.rms_eps, s.h);
@@ -316,7 +317,7 @@ void Model::forward_token(KvCache& cache, const Sequence& sequence, std::size_t 
         }
     }
 
-    if (logits != nullptr) {
+    if (logits != nullptr && layers == c.layers) {
         kernels::rms_norm(s.x, output_norm_, c.rms_eps, s.h);
         matvec(output_, s.h, std::span<float>(logits, c.vocab), s);
     }
@@ -324,9 +325,15 @@ void Model::forward_token(KvCache& cache, const Sequence& sequence, std::size_t 
 
 std::expected<void, Error> Model::forward(KvCache& cache, Sequence& sequence,
                                           std::span<const std::int32_t> tokens, std::span<float> logits,
-                                          Scratch& scratch, const ResidualHook& hook,
-                                          const Editor* editor) const {
+                                          Scratch& scratch, const ResidualHook& hook, const Editor* editor,
+                                          std::size_t layers) const {
     const std::size_t vocab = config_.vocab;
+    if (layers > config_.layers) {
+        return fail("can't run " + std::to_string(layers) + " layers of " + std::to_string(config_.layers));
+    }
+    if (layers == 0) {
+        layers = config_.layers;
+    }
     const bool every_token = logits.size() == tokens.size() * vocab;
     if (!every_token && logits.size() != vocab) {
         return fail("logits must hold vocab floats for the last token, or vocab for every token");
@@ -359,7 +366,7 @@ std::expected<void, Error> Model::forward(KvCache& cache, Sequence& sequence,
     for (std::size_t i = 0; i < tokens.size(); ++i) {
         const bool last = i + 1 == tokens.size();
         float* out = every_token ? logits.data() + i * vocab : (last ? logits.data() : nullptr);
-        forward_token(cache, sequence, sequence.length, tokens[i], out, scratch, hook, editor);
+        forward_token(cache, sequence, sequence.length, tokens[i], out, scratch, hook, editor, layers);
         ++sequence.length;
     }
     return {};

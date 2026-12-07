@@ -246,6 +246,22 @@ std::expected<std::shared_ptr<Job>, Rejection> Engine::submit(Request request) {
     if (auto ok = validate(request.sampling, config().vocab); !ok) {
         return invalid(ok.error().message);
     }
+    if (request.layers != 0) {
+        if (!request.prompt_only) {
+            return invalid("a layer limit needs a prompt-only request");
+        }
+        if (request.layers > config().layers) {
+            return invalid("the model has " + std::to_string(config().layers) + " layers, not " +
+                           std::to_string(request.layers));
+        }
+        for (const auto& probe : options_.probes) {
+            if (probe->layer >= request.layers) {
+                return invalid("probe " + probe->name + " reads layer " + std::to_string(probe->layer) +
+                               ", which a limit of " + std::to_string(request.layers) +
+                               " layers doesn't run");
+            }
+        }
+    }
     if (blocks_for(n + request.max_tokens) > cache_->total_blocks()) {
         return invalid("the request needs " + std::to_string(n + request.max_tokens) +
                        " positions of KV cache; the cache holds " +
@@ -408,7 +424,7 @@ void Engine::step(Running& r) {
     if (r.prefilled < prompt.size()) {
         const std::size_t n = std::min(options_.prefill_chunk, prompt.size() - r.prefilled);
         auto ok = model_->forward(*cache_, r.sequence, std::span(prompt).subspan(r.prefilled, n), r.logits,
-                                  *scratch_, r.observer.hook(), r.request.pipeline.get());
+                                  *scratch_, r.observer.hook(), r.request.pipeline.get(), r.request.layers);
         if (!ok) {
             finish(r, FinishReason::error, ok.error().message);
             return;

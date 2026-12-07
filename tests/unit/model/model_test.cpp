@@ -162,6 +162,33 @@ TEST_F(TinyModel, MatchesTransformersOnEverySequence) {
 
 // Splitting the work over threads gives the same bits as running on one, for any thread count,
 // with either KV type and both weight files.
+// Reading hidden states needs only the layers up to the one read: the earlier layers' outputs are
+// the same bits, and no logits are written.
+TEST_F(TinyModel, ALayerLimitGivesTheSameEarlierLayersAndNoLogits) {
+    const auto& c = model_->config();
+    const auto ref = reference(0);
+    const Outputs all = run(*model_, ref.tokens);
+
+    KvCache cache(model_->kv_shape(), 4, KvType::f32);
+    Sequence sequence;
+    auto scratch = model_->make_scratch();
+    std::vector<float> logits(c.vocab, -7.0F);
+    std::vector<std::vector<float>> seen(c.layers);
+    auto hook = [&](std::size_t layer, std::size_t, std::span<const float> x) {
+        seen[layer].insert(seen[layer].end(), x.begin(), x.end());
+    };
+    ASSERT_TRUE(model_->forward(cache, sequence, ref.tokens, logits, scratch, hook, nullptr, 1));
+    EXPECT_EQ(seen[0], all.residuals[0]);
+    EXPECT_TRUE(seen[1].empty());
+    EXPECT_TRUE(std::ranges::all_of(logits, [](float v) { return v == -7.0F; }));
+    EXPECT_EQ(sequence.length, ref.tokens.size());
+
+    Sequence other;
+    auto too_many = model_->forward(cache, other, ref.tokens, logits, scratch, {}, nullptr, c.layers + 1);
+    ASSERT_FALSE(too_many);
+    EXPECT_NE(too_many.error().message.find("layers"), std::string::npos);
+}
+
 TEST_F(TinyModel, AnyThreadCountGivesTheSameBits) {
     const Reference ref = reference(3);  // 70 tokens: three KV blocks
     auto q8 = tunvord::gguf::File(open_fixture("tiny-qwen3-q8_0.gguf"));

@@ -108,17 +108,21 @@ class Model {
     // Runs `tokens` at positions sequence.length onwards, storing their keys and values in the
     // sequence's blocks (taking new blocks from the cache as needed). Writes vocab logits for
     // each token to `logits` if it holds tokens.size() * vocab floats, or for the last token only
-    // if it holds vocab floats.
+    // if it holds vocab floats. With `layers` above 0 and below the model's, it runs only the
+    // first `layers` layers and writes no logits: the later layers' keys and values are left
+    // unwritten, so the sequence can't be continued. For reading hidden states only.
     [[nodiscard]] std::expected<void, Error> forward(KvCache& cache, Sequence& sequence,
                                                      std::span<const std::int32_t> tokens,
                                                      std::span<float> logits, Scratch& scratch,
                                                      const ResidualHook& hook = {},
-                                                     const Editor* editor = nullptr) const;
+                                                     const Editor* editor = nullptr,
+                                                     std::size_t layers = 0) const;
 
   private:
     Model() = default;
     void forward_token(KvCache& cache, const Sequence& sequence, std::size_t position, std::int32_t token,
-                       float* logits, Scratch& scratch, const ResidualHook& hook, const Editor* editor) const;
+                       float* logits, Scratch& scratch, const ResidualHook& hook, const Editor* editor,
+                       std::size_t layers) const;
     void matvec(const kernels::Matrix& w, std::span<const float> x, std::span<float> y,
                 Scratch& scratch) const;
     template <typename T>

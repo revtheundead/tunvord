@@ -266,6 +266,43 @@ TEST(EngineMonitors, APromptOnlyRequestGeneratesNothingAndCaptureSeesWhatTheProb
     wait_for_free_cache(*e);
 }
 
+TEST(EngineMonitors, ALayerLimitScoresTheSameAndIsCheckedAtSubmit) {
+    const auto p = tiny_probe(*open(), 0);
+    EngineOptions o;
+    o.probes = {p};
+    auto e = open(o);
+    auto full = request(*e, 5);
+    full.prompt_only = true;
+    auto limited = full;
+    limited.layers = 1;
+    const auto a = collect(**e->submit(full));
+    const auto b = collect(**e->submit(limited));
+    ASSERT_EQ(a.finish.readings.size(), 1U);
+    ASSERT_EQ(b.finish.readings.size(), 1U);
+    EXPECT_EQ(a.finish.readings[0].score.value, b.finish.readings[0].score.value);
+    EXPECT_EQ(b.finish.reason, FinishReason::stop);
+
+    auto generating = request(*e, 5);
+    generating.layers = 1;
+    EXPECT_FALSE(e->submit(generating));
+    auto too_many = limited;
+    too_many.layers = e->config().layers + 1;
+    EXPECT_FALSE(e->submit(too_many));
+    auto no_limit = limited;
+    no_limit.layers = 0;
+    EXPECT_TRUE(e->submit(no_limit));
+    wait_for_free_cache(*e);
+
+    const auto deeper = std::make_shared<tunvord::monitor::Probe>(*tiny_probe(*open(), 1));
+    EngineOptions o1;
+    o1.probes = {deeper};
+    auto e1 = open(o1);
+    auto short_run = request(*e1, 5);
+    short_run.prompt_only = true;
+    short_run.layers = 1;
+    EXPECT_FALSE(e1->submit(short_run));
+}
+
 TEST(EngineMonitors, AProbeForAnotherModelShapeIsRefused) {
     auto p = std::make_shared<tunvord::monitor::Probe>(*tiny_probe(*open(), 0));
     p->weights.push_back(1);

@@ -99,6 +99,9 @@ struct Request {
     std::optional<bool> enable_thinking;
     // Run the prompt, then finish with `stop` and generate nothing: for scoring and capture.
     bool prompt_only = false;
+    // With prompt_only: run only the first `layers` layers, enough for what reads the hidden
+    // states (0: all). The engine's prompt monitors must read below it.
+    std::size_t layers = 0;
     // Reads this request's hidden states, on the engine's thread, while it runs.
     std::shared_ptr<observe::Consumer> consumer;
     // This request's ops (its behaviour), run on the engine's thread. Nothing: an unedited reply.
