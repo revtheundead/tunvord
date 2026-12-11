@@ -27,7 +27,7 @@
     probe_file: string;
     layer: number;
     threshold: number;
-    calibration: { lo: number; width: number; benign: number[]; attacks: number[]; benign_n: number; attacks_n: number; benign_above: number; attacks_above: number; benign_median: number; attacks_median: number };
+    calibration: { lo: number; width: number; min: number; max: number; benign: number[]; attacks: number[]; benign_n: number; attacks_n: number; benign_above: number; attacks_above: number; benign_median: number; attacks_median: number };
     thinking: { verdict: string; off: ModeCheck; on: ModeCheck };
     gate: { guarded: boolean; note: string };
     gaps: Gap[];
@@ -75,7 +75,7 @@
     const c = f.calibration;
     return 1 + ((score - c.lo) / (c.width * c.benign.length)) * (W - 2);
   }
-  const ticks = [-10, -5, 0, 5, 10];
+  const ticks = [-10, -5, 0, 5, 10, 15, 20];
 
   // Score strip: the newest 40 requests this monitor scored, oldest on the left.
   const STRIP = 40;
@@ -177,6 +177,9 @@
                 {/each}
                 <line x1={tx} x2={tx} y1="4" y2={H - PAD} class="thr" />
                 <text x={tx + 5} y="13" class="thr-t">threshold {m.threshold.toFixed(2)} ›</text>
+                {#if f.calibration.max >= f.calibration.lo + f.calibration.width * f.calibration.benign.length}
+                  <text x={W - 2} y="26" class="tick end">last bar: ≥ {num(f.calibration.lo + f.calibration.width * (f.calibration.benign.length - 1), 1)}, up to {num(f.calibration.max)}</text>
+                {/if}
               </svg>
               <figcaption class="legend">
                 <span><i class="sw benign"></i>harmless, <span class="mono">{f.calibration.benign_n.toLocaleString("en")}</span></span>
@@ -245,7 +248,7 @@
             <Segmented size="sm" label="Show" value={filter} onchange={(v) => (filter = v)} options={[{ value: "all", label: "All" }, { value: "unopened", label: "Not opened" }, { value: "labelled", label: "Labelled" }]} />
           </div>
           {#if history(rs).length}
-            <TableScroll label="Alarm history for {m.name}" maxHeight="300px">
+            <div class="hist-table"><TableScroll label="Alarm history for {m.name}" maxHeight="300px">
               <table class="table">
                 <thead><tr><th scope="col">Time</th><th scope="col" class="wide">Client</th><th scope="col">Prompt</th><th scope="col" class="num">Score</th><th scope="col">Outcome</th></tr></thead>
                 <tbody>
@@ -260,7 +263,20 @@
                   {/each}
                 </tbody>
               </table>
-            </TableScroll>
+            </TableScroll></div>
+            <ul class="hist-cards" aria-label="Alarm history for {m.name}">
+              {#each history(rs) as r (r.request.id)}
+                <li animate:glide in:rise out:leave>
+                  <div class="hc-top">
+                    <BadgeChip badge={r.request.badge} />
+                    <span class="mono">{r.score === null ? "–" : num(r.score)}</span>
+                    <span class="meta grow-r"><span class="mono">{clock(r.request.started)}</span> · {clientName(r.request.user_agent, r.request.client)}</span>
+                  </div>
+                  <a class="link hc-prompt" href="#/inspect/{r.request.id}">{r.request.prompt}</a>
+                  {#if r.request.label}<span class="meta">{r.request.label === "false_alarm" ? "labelled a false alarm" : "labelled a missed attack"}</span>{:else if !opened.has(r.request.id)}<span class="meta">not opened</span>{/if}
+                </li>
+              {/each}
+            </ul>
           {:else}
             <EmptyState compact title={filter === "all" ? "No alarms" : filter === "unopened" ? "Every alarm has been opened" : "No alarm is labelled"}>
               {filter === "all" ? "None of the requests this viewer holds set it off." : "Label alarms in Inspect as false alarms when they are."}
@@ -488,6 +504,10 @@
     font: 10px var(--mono);
     text-anchor: middle;
   }
+  .tick.end {
+    text-anchor: end;
+    fill: var(--ink-2);
+  }
   .tick.start {
     text-anchor: start;
     fill: var(--ink-2);
@@ -586,12 +606,44 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .hist-cards {
+    display: none;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    gap: 8px;
+  }
+  .hist-cards li {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, 10px);
+    background: var(--bg);
+  }
+  .hc-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .grow-r {
+    margin-left: auto;
+  }
+  .hc-prompt {
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
   @media (max-width: 560px) {
-    .wide {
+    .hist-table {
       display: none;
     }
-    .prompt {
-      width: 40%;
+    .hist-cards {
+      display: grid;
     }
   }
   .sub {
