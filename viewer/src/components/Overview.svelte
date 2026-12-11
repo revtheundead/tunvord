@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Swap from "./ui/Swap.svelte";
   import { chat, focus, go, live, opened, playground, TOUR_EMAIL, tour } from "../lib/app.svelte";
   import { bytes, clientName, clock, duration, latency, MISSING, rate, splitCause } from "../lib/format";
   import type { RequestInfo } from "../lib/types";
@@ -121,7 +122,7 @@
       <p class="label">Engine</p>
       <div class="big">
         {#if lastReply}
-          <span class="mono bignum">{rate(lastReply.decode_tokens_per_s)}</span><span class="unit"><span class="mono">tok/s</span> decode, last reply</span>
+          <Swap class="mono bignum" value={rate(lastReply.decode_tokens_per_s)} /><span class="unit"><span class="mono">tok/s</span> decode, last reply</span>
         {:else}
           <span class="bignum">{MISSING}</span><span class="unit">decode speed after the first reply</span>
         {/if}
@@ -137,7 +138,7 @@
       <p class="label">Monitors</p>
       {#if monitorsOn > 0}
         <div class="big">
-          <span class="mono bignum">{monitorsOn}</span><span class="unit">on</span>
+          <Swap class="mono bignum" value={monitorsOn} /><span class="unit">on</span>
           {#if uncalibrated.length === 0}<span class="ok">✓ all calibrated</span>{/if}
         </div>
         {#each uncalibrated as m (m.name)}<span class="sub uncal"><span class="shape">◇</span> {m.name} uncalibrated</span>{/each}
@@ -150,7 +151,7 @@
     <a class="tile" href="#/playground">
       <p class="label">Ops</p>
       {#if chatOps > 0}
-        <div class="big"><span class="bignum words edited">◆ {playground.name}</span><span class="unit"><span class="mono">{chatOps}</span> op{chatOps === 1 ? "" : "s"} on</span></div>
+        <div class="big"><span class="bignum words edited">◆ {playground.name}</span><span class="unit"><span class="mono"><Swap value={chatOps} /></span> op{chatOps === 1 ? "" : "s"} on</span></div>
         <span class="sub">Chat's replies are edited by these ops. API clients send their own.</span>
       {:else}
         <div class="big"><span class="bignum words">No ops on Chat</span></div>
@@ -162,7 +163,7 @@
     <a class="tile" href="#/inspect">
       <p class="label">Last hour</p>
       <div class="big">
-        <span class="mono bignum">{hour?.requests ?? MISSING}</span><span class="unit">requests from <span class="mono">{hour?.clients ?? MISSING}</span> client{hour?.clients === 1 ? "" : "s"}</span>
+        <Swap class="mono bignum" value={hour?.requests ?? MISSING} /><span class="unit">requests from <span class="mono"><Swap value={hour?.clients ?? MISSING} /></span> client{hour?.clients === 1 ? "" : "s"}</span>
       </div>
       <span class="sub counts">
         <span class:flagged={(hour?.flagged ?? 0) > 0}><span class="shape">▲</span> <span class="mono">{hour?.flagged ?? 0}</span> flagged</span> ·
@@ -182,7 +183,7 @@
           {#if latest.status === "running" && latest.read_at === undefined && live.monitors.length > 0}
             <span class="meta">monitors reading…</span>
           {:else}
-            {#key latest.id + latest.badge}<span class="fade-in"><BadgeChip badge={latest.badge} detail={detail(latest)} reply blinded={blinded(latest, live.requests) !== null} /></span>{/key}
+            {#key latest.id + latest.badge}<span class="fade-in"><BadgeChip badge={latest.badge} glow={live.alarm?.id === latest.id} detail={detail(latest)} reply blinded={blinded(latest, live.requests) !== null} /></span>{/key}
           {/if}
         </div>
         {#key latest.id}
@@ -275,7 +276,7 @@
                   <td>{clientName(r.user_agent, r.client)}</td>
                   <td class="p"><a href="#/inspect/{encodeURIComponent(r.id)}">{r.prompt || "(no text)"}</a></td>
                   <td class="num">{r.prompt_tokens} / {r.completion_tokens}</td>
-                  <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} blinded={blinded(r, live.requests) !== null} />{:else}<span class="quiet">reading…</span>{/if}</td>
+                  <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} glow={live.alarm?.id === r.id} blinded={blinded(r, live.requests) !== null} />{:else}<span class="quiet">reading…</span>{/if}</td>
                   {#if r.status === "running"}<td class="num">running</td>{:else}<td class="num">{latency(r.ms)}</td>{/if}
                   <td>{#if r.edited}<span class="edited"><span class="shape" aria-hidden="true">◆</span> <span class="mono">{r.edited.ops.length}</span> op{r.edited.ops.length === 1 ? "" : "s"}</span>{:else}<span class="quiet">none</span>{/if}</td>
                 </tr>
@@ -374,7 +375,7 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .bignum {
+  .big :global(.bignum) {
     font-size: 24px;
     line-height: 30px;
   }

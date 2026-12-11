@@ -15,7 +15,7 @@ import {
 
 export type Connection = "connecting" | "live" | "reconnecting" | "offline" | "unauthorised" | "incompatible" | "replay";
 
-const KEEP_REQUESTS = 200;
+export const KEEP_REQUESTS = 200;
 const KEEP_SAMPLES = 900;
 const RETRY_SECONDS = 5;
 
@@ -30,6 +30,10 @@ export class Live {
   history = $state<SystemSample[]>([]);
   clients = $state<Clients>({ viewers: [], api: [] });
   problem = $state("");
+  // The newest alarm that arrived while watching: a request whose badge turned from none to an
+  // alarm in a live event. Requests already alarmed when the viewer connected don't count.
+  alarm = $state<{ id: string; seq: number } | null>(null);
+  #alarms = 0;
 
   // Replaying a recording: how far it has got, and whether it has ended.
   replaying = $state<{ at: number; of: number; done: boolean } | null>(null);
@@ -133,6 +137,8 @@ export class Live {
       return;
     }
     const i = this.requests.findIndex((x) => x.id === e.request.id);
+    const was = i >= 0 ? (this.requests[i]?.badge ?? "none") : "none";
+    if (was === "none" && e.request.badge !== "none") this.alarm = { id: e.request.id, seq: ++this.#alarms };
     if (i >= 0) {
       this.requests[i] = e.request;
     } else {
@@ -155,6 +161,7 @@ export class Live {
     this.engine = null;
     this.requests = [];
     this.history = [];
+    this.alarm = null;
     const at = schedule(rec.events);
     this.replaying = { at: 0, of: rec.events.length, done: false };
     rec.events.forEach((e, i) => {

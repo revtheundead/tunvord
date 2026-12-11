@@ -46,6 +46,36 @@ export function pct(rate: number): string {
 }
 
 // How often a monitor acted among the requests the viewer holds.
+// One monitor's reading of each request the viewer holds, newest first: what the score strip and
+// the alarm history show. Requests it didn't score are left out.
+export interface Reading {
+  request: RequestInfo;
+  score: number | null;
+  threshold: number | null;
+  alarm: boolean;
+  action: string | null;
+  blocked: boolean;
+}
+export function readings(m: MonitorInfo, requests: readonly RequestInfo[]): Reading[] {
+  const out: Reading[] = [];
+  for (const r of requests) {
+    const res = r.monitors.find((x) => x.name === m.name);
+    if (!res || res.outcome === "not_scored") continue;
+    out.push({ request: r, score: res.score, threshold: res.threshold, alarm: res.outcome === "alarm" || res.blocked, action: res.action, blocked: res.blocked });
+  }
+  return out;
+}
+
+// What "acted" counts, said in words: of the requests this viewer holds that the monitor
+// scored, how many it flagged, blocked or escalated.
+export function actedWords(m: MonitorInfo, requests: readonly RequestInfo[], held: number): string {
+  const { acted, scored } = fired(m, requests as RequestInfo[]);
+  if (!scored) return "It hasn't scored a request this viewer holds yet.";
+  const verb = m.action === "block" ? "blocked" : m.action === "escalate" ? "escalated" : m.action === "log" ? "logged" : "flagged";
+  const of = scored === 1 ? "the 1 request" : `the ${scored} requests`;
+  return `It ${verb} ${acted} of ${of} it scored, out of the newest ${held} this viewer keeps.`;
+}
+
 export function fired(m: MonitorInfo, requests: RequestInfo[]): { acted: number; scored: number } {
   let acted = 0;
   let scored = 0;

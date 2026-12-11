@@ -301,14 +301,15 @@
     <section class="card monitors" aria-label="Monitors under these ops">
       <p class="label">Monitors under these ops</p>
       {#each live.monitors as m (m.name)}
+        {@const off = promptEdited && onCount > 0}
         <div class="mon">
-          {#if promptEdited && onCount > 0}
-            <p><span class="shape uncal" aria-hidden="true">◇</span> <b>{m.name}</b> · prompt monitor</p>
-            <p class="quiet"><span class="uncal">uncalibrated under intervention</span>, because an op edits prompt positions. Its actions still run.</p>
-          {:else}
-            <p><span class="shape" aria-hidden="true">○</span> <b>{m.name}</b> · prompt monitor</p>
-            <p class="quiet">Calibrated, because the ops edit generated tokens only.</p>
-          {/if}
+          <p>{#key off}<span class="shape" class:uncal={off} aria-hidden="true" in:swap>{off ? "◇" : "○"}</span>{/key} <b>{m.name}</b> · prompt monitor</p>
+          {#key off}
+            <p class="quiet" in:swap>
+              {#if off}<span class="uncal">uncalibrated under intervention</span>, because an op edits prompt positions. Its actions still run.
+              {:else}Calibrated, because the ops edit generated tokens only.{/if}
+            </p>
+          {/key}
         </div>
       {:else}
         <p class="quiet">No monitors are on.</p>

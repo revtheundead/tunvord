@@ -1,6 +1,7 @@
 <script lang="ts">
   import { live } from "../lib/app.svelte";
   import { bytes, MISSING, percent, rate } from "../lib/format";
+  import Swap from "./ui/Swap.svelte";
 
   // Always visible, in the same order as `tunvord top`. A value the engine can't read shows a
   // dash with the reason, never a zero.
@@ -24,11 +25,11 @@
     <span class="more phone-only" aria-hidden="true">{open ? "less" : "more"}</span>
   </button>
   <span class="st rest first"><span>prefill</span>{@render tokRate(s?.prefill_tokens_per_s)}</span>
-  <span class="st rest"><span>req/min</span><span class="v mono">{s ? s.requests_per_minute : MISSING}</span></span>
-  <span class="st rest"><span>streams</span>{#if s}<span class="v"><span class="mono">{s.streams_active}</span> active · <span class="mono">{s.streams_queued}</span> queued</span>{:else}<span class="v">{MISSING}</span>{/if}</span>
-  <span class="st rest"><span>KV</span><span class="v mono">{percent(kv)}</span></span>
-  <span class="st rest"><span>mem</span><span class="v mono" title={s && s.resident_memory_bytes === undefined ? unreadable : undefined}>{bytes(s?.resident_memory_bytes)}</span></span>
-  <span class="st rest"><span>CPU</span><span class="v mono" title={s && s.cpu_utilisation === undefined ? unreadable : undefined}>{percent(s?.cpu_utilisation)}</span></span>
+  <span class="st rest"><span>req/min</span><span class="v mono"><Swap value={s ? s.requests_per_minute : MISSING} /></span></span>
+  <span class="st rest"><span>streams</span>{#if s}<span class="v"><span class="mono"><Swap value={s.streams_active} /></span> active · <span class="mono"><Swap value={s.streams_queued} /></span> queued</span>{:else}<span class="v">{MISSING}</span>{/if}</span>
+  <span class="st rest"><span>KV</span><span class="v mono"><Swap value={percent(kv)} /></span></span>
+  <span class="st rest"><span>mem</span><span class="v mono" title={s && s.resident_memory_bytes === undefined ? unreadable : undefined}><Swap value={bytes(s?.resident_memory_bytes)} /></span></span>
+  <span class="st rest"><span>CPU</span><span class="v mono" title={s && s.cpu_utilisation === undefined ? unreadable : undefined}><Swap value={percent(s?.cpu_utilisation)} /></span></span>
   <span class="st rest desk-only"><span>temp</span>{@render tempValue()}</span>
   {#if engine}
     <span class="st rest phone-only engine"><span>model</span><span class="v mono">{engine.model}{engine.file_type ? ` · ${engine.file_type}` : ""}</span></span>
@@ -40,12 +41,12 @@
 {#snippet tokRate(v: number | undefined)}
   {#if !s}<span class="v">{MISSING}</span>
   {:else if idle}<span class="v">idle</span>
-  {:else}<span class="v mono">{rate(v)} tok/s</span>{/if}
+  {:else}<span class="v mono"><Swap value={rate(v)} /> tok/s</span>{/if}
 {/snippet}
 
 {#snippet tempValue()}
   {#if temp === MISSING}<span class="v" title={unreadable}>{MISSING}</span>
-  {:else}<span class="v"><span class="mono">{temp}</span>{throttle}</span>{/if}
+  {:else}<span class="v"><span class="mono"><Swap value={temp} /></span>{throttle}</span>{/if}
 {/snippet}
 
 <style>

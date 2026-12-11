@@ -115,3 +115,36 @@ export function glide(node: Element, fromTo: { from: DOMRect; to: DOMRect }, { d
   if (reduced()) return { duration: 0 };
   return flip(node, fromTo, { duration: STANDARD, easing: easeOut, delay });
 }
+
+// Where the last press happened, so an element that a press brings into being (the ops chip)
+// can come from the control that caused it. Recorded by a capture listener; stale after 600 ms.
+const press = { x: 0, y: 0, at: -1e9 };
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "click",
+    (e) => {
+      const el = (e.target as Element | null)?.closest("button, [role=switch], [role=radio], label, input");
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      press.x = r.left + r.width / 2;
+      press.y = r.top + r.height / 2;
+      press.at = performance.now();
+    },
+    true,
+  );
+}
+
+// An element arriving from the control that was just pressed: it travels from there and
+// settles, standard, ease-out. With no recent press it rises in as usual. Reduced motion: instant.
+export function origin(node: Element): TransitionConfig {
+  if (reduced()) return { duration: 0 };
+  if (performance.now() - press.at > 600) return rise(node);
+  const r = node.getBoundingClientRect();
+  const dx = press.x - (r.left + r.width / 2);
+  const dy = press.y - (r.top + r.height / 2);
+  return {
+    duration: STANDARD,
+    easing: easeOut,
+    css: (t, u) => `opacity: ${Math.min(1, t * 2)}; transform: translate(${u * dx}px, ${u * dy}px) scale(${0.85 + 0.15 * t})`,
+  };
+}

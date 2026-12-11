@@ -1,6 +1,8 @@
 <script lang="ts">
   import { chat, live, playground } from "../lib/app.svelte";
   import { describe, editsPrompt, type Op } from "../lib/ops";
+  import { origin } from "../lib/motion";
+  import Swap from "./ui/Swap.svelte";
 
   // Shown whenever the Playground's ops apply to Chat, on every screen, so Chat never runs edited
   // without saying so. It opens a sheet: the ops, where they apply, the monitors they affect.
@@ -31,10 +33,10 @@
 <svelte:window onkeydown={keys} />
 
 {#if ops.length}
-  <div class="wrap">
+  <div class="wrap" in:origin>
     <button class="chip" bind:this={button} aria-expanded={open} aria-controls="ops-sheet" onclick={() => (open = !open)}>
       <span class="shape" aria-hidden="true">◆</span>
-      <span class="name">{playground.name} ·</span> <span class="mono">{ops.length}</span>
+      <span class="name">{playground.name} ·</span> <span class="mono"><Swap value={ops.length} /></span>
       {ops.length === 1 ? "op" : "ops"} on
     </button>
     {#if open}

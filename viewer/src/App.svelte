@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import AlarmBanner from "./components/AlarmBanner.svelte";
   import Chat from "./components/Chat.svelte";
   import Header from "./components/Header.svelte";
   import Inspect from "./components/Inspect.svelte";
@@ -100,6 +101,7 @@
 <Header />
 {#if perfRequested(window.location)}<PerfReadout />{/if}
 <SystemStrip />
+<AlarmBanner />
 {#if DEMO}
   <Demo source={recording?.note ?? "requests a real engine served"} restart={() => recording && live.replay(recording)} />
   {#if demoProblem}<div class="frame"><p class="problem" role="alert">{demoProblem}</p></div>{/if}

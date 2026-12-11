@@ -73,9 +73,18 @@
       shownCount = count;
     }
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    clearTimeout(ambient);
+    // The compact view is ambient (tier 3): at most four draws a second.
+    const wait = compact ? lastDraw + 250 - performance.now() : 0;
+    if (wait > 0) ambient = setTimeout(() => (frame = requestAnimationFrame(draw)), wait);
+    else frame = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(ambient);
+    };
   });
+  let ambient: ReturnType<typeof setTimeout> | undefined;
+  let lastDraw = 0;
 
   // How far the newest columns have been revealed, 0 to 1.
   function revealed(now: number): number {
@@ -84,6 +93,7 @@
   }
 
   function draw(now: number = performance.now()): void {
+    lastDraw = now;
     const shown = revealed(now);
     const limit = arrival.from * col + (count - arrival.from) * col * shown;
     const w = col * count;

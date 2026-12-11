@@ -181,7 +181,7 @@
               <span class="mono when">{clock(r.started)}</span>
               <span class="who grow">{clientName(r.user_agent, r.client)}</span>
               {#if r.edited}<span class="edited" title="Ran with ops">◆</span>{/if}
-              {#if r.badge !== "none"}<BadgeChip badge={r.badge} />{:else if blinded(r, live.requests)}<BadgeChip badge="none" blinded />{/if}
+              {#if r.badge !== "none"}<BadgeChip badge={r.badge} glow={live.alarm?.id === r.id} />{:else if blinded(r, live.requests)}<BadgeChip badge="none" blinded />{/if}
             </span>
             <span class="prompt">{r.prompt || "(no text)"}</span>
             {#if !opened.has(r.id) && r.badge !== "none"}<span class="new">not opened</span>{/if}

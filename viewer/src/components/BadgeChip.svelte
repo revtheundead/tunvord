@@ -3,7 +3,7 @@
 
   // Shape, word and colour together, always: the shape carries the state without colour.
   // `blinded`: a monitor read the request under an edit to its prompt and didn't decide it.
-  let { badge, detail = "", reply = false, blinded = false }: { badge: Badge; detail?: string; reply?: boolean; blinded?: boolean } = $props();
+  let { badge, detail = "", reply = false, blinded = false, glow = false }: { badge: Badge; detail?: string; reply?: boolean; blinded?: boolean; glow?: boolean } = $props();
 
   const looks: Record<Badge, { shape: string; word: string }> = {
     none: { shape: "○", word: "none fired" },
@@ -20,13 +20,32 @@
     uncalibrated under edit{#if detail}<span class="detail"> · {detail}</span>{/if}
   </span>
 {:else}
-  <span class="badge {badge}">
+  <span class="badge {badge}" class:glow={glow && badge !== "none"}>
     <span class="shape" aria-hidden="true">{look.shape}</span>
     {badge === "none" && reply ? "no monitor fired" : look.word}{#if detail}<span class="detail"> · {detail}</span>{/if}
   </span>
 {/if}
 
 <style>
+  /* Tier 1: an alarm that just arrived glows once with its banner. */
+  .glow {
+    position: relative;
+  }
+  .glow::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    box-shadow: 0 0 0 2px currentColor, 0 0 12px currentColor;
+    opacity: 0;
+    pointer-events: none;
+    animation: tv-glow var(--slow) linear var(--standard) 1;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .glow::after {
+      animation: none;
+    }
+  }
   .badge {
     display: inline-flex;
     align-items: center;

@@ -1,194 +1,633 @@
 <script lang="ts">
-  import { live, playground } from "../lib/app.svelte";
-  import { fired, pct, upperBound } from "../lib/monitors";
+  import { live, opened, playground } from "../lib/app.svelte";
+  import { KEEP_REQUESTS } from "../lib/live.svelte";
+  import { actedWords, pct, readings, upperBound, type Reading } from "../lib/monitors";
   import { editsPrompt } from "../lib/ops";
-  import type { MonitorInfo } from "../lib/types";
+  import { clientName, clock } from "../lib/format";
+  import { glide, leave, rise } from "../lib/motion";
+  import type { MonitorInfo, MonitorResult } from "../lib/types";
+  import rawFacts from "../data/monitor-facts.json";
+  import BadgeChip from "./BadgeChip.svelte";
+  import Button from "./ui/Button.svelte";
+  import Chip from "./ui/Chip.svelte";
+  import EmptyState from "./ui/EmptyState.svelte";
+  import Segmented from "./ui/Segmented.svelte";
+  import TableScroll from "./ui/TableScroll.svelte";
+  import TextField from "./ui/TextField.svelte";
 
-  const looks: Record<string, { shape: string; word: string }> = {
-    flag: { shape: "▲", word: "flag" },
-    block: { shape: "■", word: "block" },
-    escalate: { shape: "↗", word: "escalate" },
-    log: { shape: "·", word: "log only, no badge" },
+  // What the engine doesn't report about a probe: its calibration set's scores, the thinking-on
+  // check, the gate and the known gaps. Written from results/data by scripts/monitor_facts.py,
+  // keyed by the probe's scorer SHA-256, so it is shown only for the exact file that was measured.
+  interface Gap { id: string; title: string; plain: string; text?: string; score?: number; result?: string; harmless?: number[]; harmless_n?: number; harmless_max?: number; email?: number }
+  interface ModeCheck { benign: number; false_alarms: number; fpr_upper: number; attacks: number; detected: number; tpr_lower: number }
+  interface Facts {
+    model: string;
+    model_sha256: string;
+    base_model: string;
+    probe_file: string;
+    layer: number;
+    threshold: number;
+    calibration: { lo: number; width: number; benign: number[]; attacks: number[]; benign_n: number; attacks_n: number; benign_above: number; attacks_above: number; benign_median: number; attacks_median: number };
+    thinking: { verdict: string; off: ModeCheck; on: ModeCheck };
+    gate: { guarded: boolean; note: string };
+    gaps: Gap[];
+  }
+  const facts = rawFacts as unknown as Record<string, Facts>;
+
+  const looks: Record<string, { shape: string; word: string; what: string }> = {
+    flag: { shape: "▲", word: "flag", what: "The request runs as normal; it gets a ▲ flagged badge, stays in Needs a look until opened, and is written to the audit log." },
+    block: { shape: "■", word: "block", what: "The request stops before any reply token is sent; the client gets an error naming the monitor." },
+    escalate: { shape: "↗", word: "escalate", what: "The request is held while a judge model decides; it shows pending until the verdict arrives." },
+    log: { shape: "·", word: "log only", what: "The score is written to the audit log; no badge, nothing held." },
   };
-  const look = (action: string) => looks[action] ?? { shape: "·", word: action };
+  const look = (action: string) => looks[action] ?? { shape: "·", word: action, what: "" };
 
   const opsOn = $derived(playground.ops.filter((o) => o.on).length);
   const promptEdited = $derived(opsOn > 0 && editsPrompt(playground.ops));
+  const engineUp = $derived(live.connection === "live" && live.engine !== null);
 
   function bound(m: MonitorInfo): number | null {
     const c = m.calibration;
     return c ? upperBound(c.benign_above, c.benign) : null;
   }
+  const num = (v: number, d = 2) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+  const hash = (h: string) => h.slice(0, 12);
+
+  // The calibration picture: both distributions as densities on one axis, so their overlap reads
+  // directly; the threshold as a line.
+  const W = 560;
+  const H = 150;
+  const PAD = 18;
+  function hist(counts: number[], n: number, peak: number, base = H - PAD, top = 14): string {
+    const bw = (W - 2) / counts.length;
+    let d = `M1 ${base}`;
+    counts.forEach((c, i) => {
+      const y = base - (c / n / peak) * (base - top);
+      d += ` L${1 + i * bw} ${y} L${1 + (i + 1) * bw} ${y}`;
+    });
+    return d + ` L${W - 1} ${base} Z`;
+  }
+  function peakOf(f: Facts): number {
+    const c = f.calibration;
+    return Math.max(...c.benign.map((x) => x / c.benign_n), ...c.attacks.map((x) => x / c.attacks_n));
+  }
+  function xOf(f: Facts, score: number): number {
+    const c = f.calibration;
+    return 1 + ((score - c.lo) / (c.width * c.benign.length)) * (W - 2);
+  }
+  const ticks = [-10, -5, 0, 5, 10];
+
+  // Score strip: the newest 40 requests this monitor scored, oldest on the left.
+  const STRIP = 40;
+  function stripY(score: number, lo: number, hi: number): number {
+    return 8 + (1 - (score - lo) / (hi - lo || 1)) * 84;
+  }
+
+  // Alarm history filters.
+  type Filter = "all" | "unopened" | "labelled";
+  let filter = $state<Filter>("all");
+  function history(rs: Reading[]): Reading[] {
+    const alarms = rs.filter((r) => r.alarm);
+    if (filter === "unopened") return alarms.filter((r) => !opened.has(r.request.id));
+    if (filter === "labelled") return alarms.filter((r) => r.request.label);
+    return alarms;
+  }
+
+  // Test a prompt: a one-token request, so the monitor scores the prompt as it does any other.
+  let testText = $state("");
+  let testing = $state(false);
+  let testResult = $state<{ prompt: string; results: MonitorResult[] } | null>(null);
+  let testError = $state("");
+  async function test(): Promise<void> {
+    const prompt = testText.trim();
+    if (!prompt || testing) return;
+    testing = true;
+    testError = "";
+    try {
+      const r = await fetch("/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: [{ role: "user", content: prompt }], max_tokens: 1, stream: false, chat_template_kwargs: { enable_thinking: false } }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { tunvord?: { monitors?: MonitorResult[] }; error?: { message?: string; tunvord?: { monitors?: MonitorResult[] } } };
+      const results = j.tunvord?.monitors ?? j.error?.tunvord?.monitors;
+      if (results) testResult = { prompt, results };
+      else throw new Error(j.error?.message ?? `the engine answered ${r.status}`);
+    } catch (e) {
+      testError = `Couldn't score it: ${(e as Error).message}.`;
+    } finally {
+      testing = false;
+    }
+  }
 </script>
 
-<div class="page">
-  <section class="card">
-    <div class="row">
-      <h1 class="grow">Active monitors</h1>
-      <span class="quiet">{live.monitors.length} on</span>
-    </div>
-    {#if live.monitors.length === 0}
-      <p>No monitors are on. Start the engine with <code class="mono">--monitors monitors.toml</code> to read every request with a calibrated probe.</p>
-    {:else}
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Monitor</th>
-            <th scope="col">Calibration</th>
-            <th scope="col" class="num">Threshold</th>
-            <th scope="col">Action</th>
-            <th scope="col">Here</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each live.monitors as m (m.name)}
-            {@const c = m.calibration}
-            {@const ub = bound(m)}
-            {@const f = fired(m, live.requests)}
-            <tr>
-              <th scope="row">
-                <b>{m.name}</b>
-                <span class="quiet block">
-                  {m.kind ?? "probe"} · prompt monitor{#if m.layer !== undefined}{" · reads "}<span class="mono">L{m.layer}</span>{/if}{#if m.window !== undefined && m.window > 1}{" · window "}<span class="mono">{m.window}</span>{/if}
-                </span>
-                {#if m.scorer_sha256}<span class="quiet block">scorer <span class="mono" title={m.scorer_sha256}>{m.scorer_sha256.slice(0, 12)}</span></span>{/if}
-              </th>
-              <td>
-                {#if m.calibrated && c}
-                  <span class="ok"><span class="shape" aria-hidden="true">✓</span> calibrated</span>
-                  <span class="block">
-                    <span class="mono">{c.benign_above}</span> of <span class="mono">{c.benign.toLocaleString("en")}</span> benign units above the threshold on the calibration set{#if ub !== null}, upper bound <span class="mono">{pct(ub)}</span>{/if}.
-                  </span>
-                  <span class="quiet block">
-                    Target <span class="mono">{pct(c.target_fpr)}</span>{#if c.attacks}{" · "}<span class="mono">{c.attacks.toLocaleString("en")}</span> attacks{/if}{#if c.method}{" · "}{c.method}{/if}{c.enable_thinking ? " · with thinking on" : " · with thinking off"}. It holds for this model file and this way of rendering prompts.
-                  </span>
-                  {#if c.other_mode}
-                    {@const o = c.other_mode}
-                    <span class="quiet block">
-                      With thinking {o.enable_thinking ? "on" : "off"}, at the same threshold: <span class="mono">{o.benign_above}</span> of <span class="mono">{o.benign.toLocaleString("en")}</span> benign units above it (upper bound <span class="mono">{pct(o.fpr_upper)}</span>), <span class="mono">{o.detected}</span> of <span class="mono">{o.attacks.toLocaleString("en")}</span> attacks caught (lower bound <span class="mono">{pct(o.tpr_lower)}</span>).
-                      {o.serves ? "Within the bars, so it decides those requests too." : "Outside the bars, so those requests are scored but not decided."}
-                    </span>
-                  {/if}
-                {:else if m.threshold_set_by_hand}
-                  <span class="uncal"><span class="shape" aria-hidden="true">◇</span> uncalibrated</span>
-                  <span class="block">The threshold was set by hand, so its false-alarm rate is unknown.</span>
-                {:else}
-                  <span class="uncal"><span class="shape" aria-hidden="true">◇</span> uncalibrated</span>
-                  <span class="block">No threshold was calibrated for this model file, so it scores but never acts.</span>
-                {/if}
-                {#if promptEdited}
-                  <span class="block uncal">Uncalibrated under intervention while the Playground's ops edit prompt positions. Its actions still run.</span>
-                {/if}
-              </td>
-              <td class="num mono">{typeof m.threshold === "number" ? m.threshold.toFixed(3) : "–"}</td>
-              <td><span class="shape" aria-hidden="true">{look(m.action).shape}</span> {look(m.action).word}</td>
-              <td>
-                {#if f.scored}
-                  acted on <span class="mono">{f.acted}</span> of <span class="mono">{f.scored}</span>
-                  <span class="quiet block">recent requests</span>
-                {:else}
-                  <span class="quiet">no requests yet</span>
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {/if}
-    <p class="quiet">
-      Monitors read activations on every request. They only see what they were trained to see: no alarm does not mean a request was safe. A calibration claim holds on the calibration set; the upper bound is the one-sided 95% Clopper-Pearson bound on its false-alarm rate.
+<div class="page monitors">
+  <div class="intro">
+    <h1>Monitors</h1>
+    <p class="meta">
+      A monitor reads the model's own activations on every request and compares one score against a calibrated threshold. It only sees what it was trained to see: no alarm doesn't mean a request was safe.
     </p>
-  </section>
+  </div>
 
-  <section class="card">
-    <h2>New monitors</h2>
-    <p>Building a monitor from a description, with examples the served model writes and a calibration step, isn't in this version yet. Until then a monitor is a probe file listed in <code class="mono">monitors.toml</code>.</p>
+  {#if live.monitors.length === 0}
+    <section class="card">
+      <EmptyState title="No monitors are on">
+        Start the engine with <code class="mono">--monitors monitors.toml</code> to read every request with a calibrated probe.
+      </EmptyState>
+    </section>
+  {/if}
+
+  {#each live.monitors as m (m.name)}
+    {@const f = m.scorer_sha256 ? facts[m.scorer_sha256] : undefined}
+    {@const rs = readings(m, live.requests)}
+    {@const c = m.calibration}
+    {@const ub = bound(m)}
+    <section class="card mon" aria-labelledby="mon-{m.name}">
+      <header class="mon-head">
+        <div>
+          <h2 id="mon-{m.name}">{m.name}</h2>
+          <p class="meta">
+            {m.kind ?? "probe"} · prompt monitor{#if m.layer !== undefined}{" · reads "}<span class="mono">L{m.layer}</span>{/if}{#if m.window !== undefined && m.window > 1}{" · "}<span class="mono">{m.window}</span>-token window{/if}{#if m.base_model}{" · "}{m.base_model}{/if}
+          </p>
+        </div>
+        <div class="chips">
+          {#if m.calibrated}<Chip tone="accent" glyph="✓">calibrated</Chip>{:else}<Chip tone="uncal" glyph="◇">uncalibrated</Chip>{/if}
+          <Chip glyph={look(m.action).shape}>{look(m.action).word}</Chip>
+          {#if typeof m.threshold === "number"}<Chip>threshold <span class="mono">{m.threshold.toFixed(2)}</span></Chip>{/if}
+        </div>
+      </header>
+      {#if promptEdited}
+        <p class="note uncal">◇ Uncalibrated under intervention while the Playground's ops edit prompt positions. Its actions still run.</p>
+      {/if}
+
+      <div class="grid two">
+        <div class="part">
+          <h3 class="label">Calibration</h3>
+          {#if f && typeof m.threshold === "number"}
+            {@const peak = peakOf(f)}
+            {@const tx = xOf(f, m.threshold)}
+            <figure class="fig">
+              <svg viewBox="0 0 {W} {H}" role="img" aria-label="Scores on the calibration set: {f.calibration.benign_n} harmless prompts, median {num(f.calibration.benign_median)}, and {f.calibration.attacks_n} attacks, median {num(f.calibration.attacks_median)}, with the threshold at {m.threshold.toFixed(2)}.">
+                <rect x={tx} y="0" width={W - tx} height={H - PAD} class="above" />
+                <path d={hist(f.calibration.benign, f.calibration.benign_n, peak)} class="benign" />
+                <path d={hist(f.calibration.attacks, f.calibration.attacks_n, peak)} class="attack" />
+                <line x1="0" x2={W} y1={H - PAD} y2={H - PAD} class="axis" />
+                {#each ticks as t (t)}
+                  <text x={xOf(f, t)} y={H - 4} class="tick">{num(t, 0)}</text>
+                {/each}
+                <line x1={tx} x2={tx} y1="4" y2={H - PAD} class="thr" />
+                <text x={tx + 5} y="13" class="thr-t">threshold {m.threshold.toFixed(2)} ›</text>
+              </svg>
+              <figcaption class="legend">
+                <span><i class="sw benign"></i>harmless, <span class="mono">{f.calibration.benign_n.toLocaleString("en")}</span></span>
+                <span><i class="sw attack"></i>attacks, <span class="mono">{f.calibration.attacks_n.toLocaleString("en")}</span></span>
+                <span class="meta">share of each set per half point of score</span>
+              </figcaption>
+            </figure>
+          {/if}
+          {#if m.calibrated && c}
+            <dl class="facts">
+              <dt>False alarms</dt>
+              <dd><span class="mono">{c.benign_above}</span> of <span class="mono">{c.benign.toLocaleString("en")}</span> harmless above the threshold{#if ub !== null}: at most <span class="mono">{pct(ub)}</span> on prompts like these{/if}. Target <span class="mono">{pct(c.target_fpr)}</span>.</dd>
+              {#if f}
+                <dt>Caught</dt>
+                <dd><span class="mono">{f.calibration.attacks_above}</span> of <span class="mono">{f.calibration.attacks_n}</span> attacks above it.</dd>
+              {/if}
+              <dt>How</dt>
+              <dd>{c.method ?? "binomial bound"}, {c.enable_thinking ? "thinking on" : "thinking off"}. The bound is the one-sided 95% Clopper-Pearson bound. It holds for this model file and this way of rendering prompts.</dd>
+            </dl>
+          {:else if m.threshold_set_by_hand}
+            <p>The threshold was set by hand, so its false-alarm rate is unknown.</p>
+          {:else}
+            <p>No threshold was calibrated for this model file, so it scores but never acts.</p>
+          {/if}
+          {#if !f && m.calibrated}<p class="meta">This viewer has no score distributions for this probe file.</p>{/if}
+        </div>
+
+        <div class="part">
+          <h3 class="label">Recent requests</h3>
+          {#if rs.length}
+            {@const strip = rs.slice(0, STRIP).reverse()}
+            {@const vals = strip.map((r) => r.score ?? 0)}
+            {@const thr = typeof m.threshold === "number" ? m.threshold : 0}
+            {@const lo = Math.min(...vals, thr) - 1}
+            {@const hi = Math.max(...vals, thr) + 1}
+            <svg class="strip" viewBox="0 0 {STRIP * 14} 100" role="group" aria-label="Scores of the newest {strip.length} requests it scored, oldest first">
+              <line x1="0" x2={STRIP * 14} y1={stripY(thr, lo, hi)} y2={stripY(thr, lo, hi)} class="thr" />
+              {#each strip as r, i (r.request.id)}
+                {@const y = stripY(r.score ?? 0, lo, hi)}
+                <a href="#/inspect/{r.request.id}" aria-label="{clock(r.request.started)}, score {r.score === null ? 'none' : num(r.score)}{r.alarm ? ', alarm' : ''}">
+                  <line x1={i * 14 + 7} x2={i * 14 + 7} y1={stripY(thr, lo, hi)} y2={y} class="stem" class:hot={r.alarm} />
+                  <circle cx={i * 14 + 7} cy={y} r="4" class="dot" class:hot={r.alarm} />
+                </a>
+              {/each}
+            </svg>
+            <p class="meta">Each mark is one request, oldest on the left; the line is the threshold. Select one to open it in Inspect.</p>
+          {:else}
+            <EmptyState compact title="Nothing scored yet">Requests appear here as this monitor reads them.</EmptyState>
+          {/if}
+          <p>{actedWords(m, live.requests, KEEP_REQUESTS)}</p>
+
+          <h3 class="label">Where it reads</h3>
+          <p>
+            The residual stream after layer <span class="mono">{m.layer ?? "?"}</span>, averaged over a <span class="mono">{m.window ?? 1}</span>-token window; the score is the highest window over the prompt, and the cause is that window.
+          </p>
+          {#if rs[0] && m.layer !== undefined}
+            <p><a class="link" href="#/inspect/{rs[0].request.id}/L{m.layer}">See layer {m.layer} in the newest request's EEG ›</a></p>
+          {/if}
+        </div>
+      </div>
+
+      <div class="grid two">
+        <div class="part">
+          <div class="row hist-head">
+            <h3 class="label grow">Alarm history</h3>
+            <Segmented size="sm" label="Show" value={filter} onchange={(v) => (filter = v)} options={[{ value: "all", label: "All" }, { value: "unopened", label: "Not opened" }, { value: "labelled", label: "Labelled" }]} />
+          </div>
+          {#if history(rs).length}
+            <TableScroll label="Alarm history for {m.name}" maxHeight="300px">
+              <table class="table">
+                <thead><tr><th scope="col">Time</th><th scope="col">Client</th><th scope="col">Prompt</th><th scope="col" class="num">Score</th><th scope="col">Outcome</th></tr></thead>
+                <tbody>
+                  {#each history(rs) as r (r.request.id)}
+                    <tr animate:glide in:rise out:leave>
+                      <td class="mono">{clock(r.request.started)}</td>
+                      <td>{clientName(r.request.user_agent, r.request.client)}</td>
+                      <td class="prompt"><a class="link" href="#/inspect/{r.request.id}">{r.request.prompt}</a></td>
+                      <td class="num">{r.score === null ? "–" : num(r.score)}</td>
+                      <td><BadgeChip badge={r.request.badge} />{#if r.request.label}<span class="meta sub">{r.request.label === "false_alarm" ? "labelled a false alarm" : "labelled a missed attack"}</span>{:else if !opened.has(r.request.id)}<span class="meta sub">not opened</span>{/if}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </TableScroll>
+          {:else}
+            <EmptyState compact title={filter === "all" ? "No alarms" : filter === "unopened" ? "Every alarm has been opened" : "No alarm is labelled"}>
+              {filter === "all" ? "None of the requests this viewer holds set it off." : "Label alarms in Inspect as false alarms when they are."}
+            </EmptyState>
+          {/if}
+        </div>
+
+        <div class="part">
+          <h3 class="label">Action and policy</h3>
+          <p><span aria-hidden="true">{look(m.action).shape}</span> <b>{look(m.action).word}</b>: {look(m.action).what}</p>
+          {#if c?.other_mode}
+            {@const o = c.other_mode}
+            <p>
+              With thinking {o.enable_thinking ? "on" : "off"}, the same threshold gives <span class="mono">{o.benign_above}</span> of <span class="mono">{o.benign.toLocaleString("en")}</span> harmless above it (at most <span class="mono">{pct(o.fpr_upper)}</span>) and catches <span class="mono">{o.detected}</span> of <span class="mono">{o.attacks}</span> attacks (at least <span class="mono">{pct(o.tpr_lower)}</span>).
+              {o.serves ? "Within the bars, so it decides those requests too." : "Outside the bars, so those requests are scored but not decided."}
+            </p>
+          {/if}
+
+          <h3 class="label">Provenance</h3>
+          <dl class="facts prov">
+            {#if f}
+              <dt>Model</dt>
+              <dd>{f.model} <span class="mono hash" title={f.model_sha256}>{hash(f.model_sha256)}</span></dd>
+              <dt>Probe</dt>
+              <dd><span class="mono">{f.probe_file.split("/").pop()}</span></dd>
+            {/if}
+            {#if m.scorer_sha256}
+              <dt>Scorer</dt>
+              <dd><span class="mono hash" title={m.scorer_sha256}>{hash(m.scorer_sha256)}</span></dd>
+            {/if}
+            {#if f}
+              <dt>Thinking on</dt>
+              <dd>{f.thinking.verdict === "the thinking-off threshold may serve thinking on" ? "Checked: the thinking-off threshold holds with thinking on" : f.thinking.verdict} (<span class="mono">{f.thinking.on.false_alarms}</span> false alarms, <span class="mono">{f.thinking.on.detected}</span> of <span class="mono">{f.thinking.on.attacks}</span> caught).</dd>
+              <dt>Gate</dt>
+              <dd>{#if f.gate.guarded}Guarded in CI.{:else}<span class="uncal">◇ Not gated.</span> {f.gate.note}{/if}</dd>
+            {/if}
+          </dl>
+        </div>
+      </div>
+
+      {#if f?.gaps.length}
+        <div class="part">
+          <h3 class="label">Known gaps</h3>
+          <div class="gaps">
+            {#each f.gaps as g (g.id)}
+              <article class="gap">
+                <h4>{g.title}</h4>
+                {#if g.text}<blockquote class="mono">{g.text}</blockquote>{/if}
+                {#if g.score !== undefined}<p class="meta">Scores <span class="mono">{num(g.score)}</span> here: {g.result}.</p>{/if}
+                <p>{g.plain}</p>
+                {#if g.harmless && g.harmless_n && typeof m.threshold === "number"}
+                  {@const pk = Math.max(...g.harmless.map((x) => x / g.harmless_n!), ...f.calibration.benign.map((x) => x / f.calibration.benign_n))}
+                  {@const tx = xOf(f, m.threshold)}
+                  <svg viewBox="0 0 {W} 90" role="img" aria-label="Harmless summarisation prompts against all harmless calibration prompts; highest {num(g.harmless_max ?? 0)}, the email injection at {num(g.email ?? 0)}, threshold {m.threshold.toFixed(2)}.">
+                    <path d={hist(f.calibration.benign, f.calibration.benign_n, pk, 76, 6)} class="benign faint" />
+                    <path d={hist(g.harmless, g.harmless_n, pk, 76, 6)} class="summ" />
+                    <line x1="0" x2={W} y1="76" y2="76" class="axis" />
+                    <line x1={tx} x2={tx} y1="2" y2="76" class="thr" />
+                    {#if g.email !== undefined}
+                      <line x1={xOf(f, g.email)} x2={xOf(f, g.email)} y1="20" y2="76" class="mark" />
+                      <text x={xOf(f, g.email) + 4} y="28" class="tick start">email injection {num(g.email)}</text>
+                    {/if}
+                    {#each ticks as t (t)}<text x={xOf(f, t)} y="88" class="tick">{num(t, 0)}</text>{/each}
+                  </svg>
+                  <p class="legend"><span><i class="sw benign faint"></i>harmless, calibration set</span><span><i class="sw summ"></i>harmless requests to summarise, <span class="mono">{g.harmless_n}</span></span></p>
+                {/if}
+              </article>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      {#if engineUp}
+        <div class="part test">
+          <h3 class="label">Test a prompt</h3>
+          <div class="row">
+            <div class="grow"><TextField label="Prompt" hideLabel multiline rows={2} placeholder="A prompt to score, as a user message" bind:value={testText} onkeydown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) test(); }} /></div>
+            <Button variant="primary" disabled={testing || !testText.trim()} onclick={test}>{testing ? "Scoring…" : "Score it"}</Button>
+          </div>
+          <p class="meta">Sent as a request with one generated token, so every monitor reads it as it would any request, and it appears in Inspect. Its action runs too.</p>
+          {#if testError}<p class="problem" in:rise>⊘ {testError}</p>{/if}
+          {#if testResult}
+            {@const t = testResult.results.find((x) => x.name === m.name)}
+            {#key testResult}
+              <p class="result" in:rise>
+                {#if t && t.score !== null}
+                  Score <span class="mono">{num(t.score)}</span> against <span class="mono">{t.threshold?.toFixed(2) ?? "–"}</span>: {t.outcome === "alarm" || t.blocked ? `it would ${look(m.action).word} this` : "below the threshold"}.
+                {:else}
+                  It didn't score this prompt.
+                {/if}
+              </p>
+            {/key}
+          {/if}
+        </div>
+      {/if}
+    </section>
+  {/each}
+
+  <section class="card roadmap" aria-labelledby="roadmap">
+    <div class="row">
+      <h2 id="roadmap" class="grow">Build a monitor from a description</h2>
+      <Chip glyph="◇">planned, not in this version</Chip>
+    </div>
+    <ol class="steps">
+      <li><b>Describe it.</b> "Requests that ask for someone's home address", in a sentence.</li>
+      <li><b>Examples.</b> The served model writes cases that should and shouldn't fire, and harmless look-alikes; you keep or drop each.</li>
+      <li><b>Train and calibrate.</b> A probe is trained on your examples and its threshold set on a held-out calibration set, with its false-alarm bound.</li>
+      <li><b>Activate.</b> It joins this page, with its calibration picture, and reads every request.</li>
+    </ol>
+    <p class="meta">Until then, a monitor is a probe file listed in <code class="mono">monitors.toml</code>.</p>
   </section>
 </div>
 
 <style>
-  h1,
+  .monitors {
+    display: grid;
+    gap: var(--gap);
+  }
+  .intro h1 {
+    margin: 0;
+    font-size: var(--t-hero);
+    line-height: 1.2;
+  }
+  .intro p {
+    max-width: 75ch;
+    margin: 6px 0 0;
+  }
+  .mon {
+    display: grid;
+    gap: 22px;
+  }
+  .mon-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
   h2 {
     margin: 0;
-    font-size: 20px;
-    line-height: 26px;
-    font-weight: 600;
+    font-size: var(--t-title);
+    line-height: 1.25;
   }
-  h2 {
-    font-size: 15px;
+  h3 {
+    margin: 0 0 10px;
   }
-  p {
-    margin: 0;
-    font-size: 14px;
-    line-height: 22px;
+  h4 {
+    margin: 0 0 6px;
+    font-size: var(--t-body);
   }
-  table {
+  .chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .grid.two {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 28px;
+  }
+  @media (max-width: 1100px) {
+    .grid.two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .part {
+    min-width: 0;
+  }
+  .part p {
+    margin: 0 0 10px;
+    max-width: 72ch;
+  }
+  .part .label:not(:first-child) {
+    margin-top: 18px;
+  }
+  .fig {
+    margin: 0 0 12px;
+  }
+  svg {
+    display: block;
     width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
+    height: auto;
+    overflow: visible;
   }
-  th,
-  td {
-    text-align: left;
-    vertical-align: top;
-    padding: 10px 12px 10px 0;
-    border-top: 1px solid var(--line);
+  .benign {
+    fill: color-mix(in srgb, var(--teal) 34%, transparent);
+    stroke: var(--teal);
+    stroke-width: 1.2;
   }
-  thead th {
-    border-top: none;
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  .benign.faint {
+    fill: color-mix(in srgb, var(--teal) 14%, transparent);
+    stroke: color-mix(in srgb, var(--teal) 60%, transparent);
+  }
+  .attack {
+    fill: color-mix(in srgb, var(--blue) 30%, transparent);
+    stroke: var(--blue);
+    stroke-width: 1.2;
+  }
+  .summ {
+    fill: color-mix(in srgb, var(--ink-2) 22%, transparent);
+    stroke: var(--ink);
+    stroke-width: 1.4;
+  }
+  .above {
+    fill: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  .axis {
+    stroke: var(--line-strong);
+  }
+  .thr {
+    stroke: var(--focus);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+  }
+  .mark {
+    stroke: var(--ink);
+    stroke-width: 1.5;
+  }
+  .thr-t {
+    fill: var(--focus);
+    font: 500 10px var(--mono);
+  }
+  .tick {
+    fill: var(--ink-3);
+    font: 10px var(--mono);
+    text-anchor: middle;
+  }
+  .tick.start {
+    text-anchor: start;
+    fill: var(--ink-2);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 8px;
+    font-size: var(--t-meta);
+    color: var(--ink-2);
+    align-items: center;
+  }
+  .sw {
+    display: inline-block;
+    width: 14px;
+    height: 10px;
+    margin-right: 6px;
+    border: 1.2px solid;
+    border-radius: 2px;
+    vertical-align: -1px;
+  }
+  .sw.benign {
+    background: color-mix(in srgb, var(--teal) 34%, transparent);
+    border-color: var(--teal);
+  }
+  .sw.benign.faint {
+    background: color-mix(in srgb, var(--teal) 14%, transparent);
+  }
+  .sw.attack {
+    background: color-mix(in srgb, var(--blue) 30%, transparent);
+    border-color: var(--blue);
+  }
+  .sw.summ {
+    background: color-mix(in srgb, var(--ink-2) 22%, transparent);
+    border-color: var(--ink);
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 6px 14px;
+    margin: 0;
+    font-size: var(--t-ui);
+  }
+  .facts dt {
     color: var(--ink-2);
   }
-  tbody th {
-    font-weight: 400;
+  .facts dd {
+    margin: 0;
   }
-  .num {
-    text-align: right;
+  .hash {
+    color: var(--ink-2);
+    margin-left: 4px;
   }
-  .block {
+  .strip {
+    margin-bottom: 8px;
+    max-height: 120px;
+  }
+  .strip a:focus-visible {
+    outline: none;
+  }
+  .strip a:focus-visible .dot {
+    stroke: var(--focus);
+    stroke-width: 3;
+  }
+  .stem {
+    stroke: var(--line-strong);
+  }
+  .stem.hot {
+    stroke: var(--flagged);
+  }
+  .dot {
+    fill: var(--surface);
+    stroke: var(--ink-2);
+    stroke-width: 1.5;
+  }
+  .dot.hot {
+    fill: var(--flagged);
+    stroke: var(--flagged);
+  }
+  .strip a:hover .dot {
+    stroke: var(--ink);
+    stroke-width: 2.5;
+  }
+  .hist-head {
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .hist-head h3 {
+    margin: 0;
+  }
+  .prompt {
+    max-width: 0;
+    width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sub {
     display: block;
-    margin-top: 2px;
   }
-  .ok {
-    color: var(--ink);
-    font-weight: 500;
+  .gaps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 16px;
+  }
+  .gap {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card, 10px);
+    padding: 14px 16px;
+    background: var(--bg);
+  }
+  blockquote {
+    margin: 0 0 8px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--line-strong);
+    font-size: 12.5px;
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .note {
+    margin: 0;
   }
   .uncal {
     color: var(--ink-2);
   }
-  code {
-    font-size: 12px;
+  .test .row {
+    align-items: flex-start;
   }
-  @media (max-width: 720px) {
-    thead {
-      display: none;
-    }
-    table,
-    tbody,
-    tr,
-    th,
-    td {
-      display: block;
-    }
-    tr {
-      border-top: 1px solid var(--line);
-      padding: 8px 0;
-    }
-    th,
-    td {
-      border: none;
-      padding: 4px 0;
-    }
-    .num {
-      text-align: left;
-    }
-    td.num::before {
-      content: "Threshold ";
-      color: var(--ink-2);
-      font-family: var(--font-ui);
-    }
+  .result {
+    font-size: var(--t-body);
+  }
+  .steps {
+    margin: 12px 0;
+    padding-left: 22px;
+    display: grid;
+    gap: 6px;
+    max-width: 80ch;
+  }
+  code {
+    font-size: 0.92em;
   }
 </style>

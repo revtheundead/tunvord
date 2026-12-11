@@ -447,6 +447,19 @@ kbd {
     opacity: 0;
   }
 }
+/* The alarm glow (tier 1): one slow rise and fall of a warm light, opacity only, played once.
+   Nothing else uses it. */
+@keyframes tv-glow {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
 @keyframes tv-token {
   from {
     opacity: 0.4;

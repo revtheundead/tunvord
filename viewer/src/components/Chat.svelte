@@ -9,7 +9,7 @@
   import Disclosure from "./ui/Disclosure.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
   import { starts } from "../lib/markdown";
-  import { rise } from "../lib/motion";
+  import { reduced, rise } from "../lib/motion";
 
   let draft = $state("");
   let editing = $state<{ id: string; text: string } | null>(null);
@@ -142,7 +142,7 @@
     const n = chat.running ? chat.tree.nodes[chat.running] : undefined;
     void n?.text.length;
     void n?.thinking?.length;
-    if (n && atEnd) void tick().then(() => scrollTo({ top: document.documentElement.scrollHeight }));
+    if (n && atEnd) void tick().then(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: reduced() ? "instant" : "smooth" }));
   });
 </script>
 
