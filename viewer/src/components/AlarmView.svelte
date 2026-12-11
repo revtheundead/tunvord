@@ -6,6 +6,8 @@
   import { shown, type Trace, valueAt } from "../lib/inspect";
   import type { MonitorResult, RequestInfo } from "../lib/types";
   import { live } from "../lib/app.svelte";
+  import Segmented from "./ui/Segmented.svelte";
+  import { glide } from "../lib/motion";
 
   let { request, trace, pick }: { request: RequestInfo; trace: Trace; pick: (position: number) => void } = $props();
 
@@ -13,6 +15,11 @@
   // Long causes show their first tokens until asked.
   const SHOWN = 12;
   let all = $state(new Set<string>());
+  // The largest contributors first by default; "In order" lists the cause as it reads.
+  let order = $state<"contribution" | "position">("contribution");
+  function arranged(terms: { position: number; text: string; value: number }[]) {
+    return order === "position" ? terms : [...terms].sort((a, b) => b.value - a.value || a.position - b.position);
+  }
 
   function causeTerms(m: MonitorResult): { position: number; text: string; value: number }[] {
     const t = trace.monitors.find((x) => x.name === m.name);
@@ -49,11 +56,16 @@
       <p>The cause: <span class="cause">{m.cause_text}</span></p>
     {/if}
     {#if terms.length}
+      <div class="row">
+        <p class="label grow">Each token's term · {order === "contribution" ? "largest first" : "in reading order"}</p>
+        <Segmented label="Order of the terms" size="sm" bind:value={order} options={[{ value: "contribution", label: "By contribution" }, { value: "position", label: "In order" }]} />
+      </div>
       <ol class="terms">
-        {#each all.has(m.name) ? terms : terms.slice(0, SHOWN) as t (t.position)}
-          <li>
-            <button class="term" onclick={() => pick(t.position)} aria-label="Token {t.position}, {shown(t.text)}, term {t.value.toFixed(3)}">
-              <span class="mono tok">{shown(t.text)}</span>
+        {#each all.has(m.name) ? arranged(terms) : arranged(terms).slice(0, SHOWN) as t, k (t.position)}
+          <li animate:glide>
+            <button class="term" onclick={() => pick(t.position)}>
+              <span class="mono rank">{order === "contribution" ? k + 1 : t.position}</span>
+              <span class="mono tok"><span class="sr">token {t.position}, </span>{shown(t.text)}</span>
               <span class="bar" style:width="{(Math.abs(t.value) / top) * 100}%" class:neg={t.value < 0}></span>
               <span class="mono val">{t.value.toFixed(3)}</span>
             </button>
@@ -64,7 +76,7 @@
         <button class="btn small" onclick={() => (all = new Set([...all, m.name]))}>Show all {terms.length} tokens of the cause</button>
       {/if}
       <p class="quiet">
-        Each token's own term, w·h + b, at layer <span class="mono">L{trace.monitors.find((x) => x.name === m.name)?.layer ?? "?"}</span>. The score is their mean. It shows which tokens the probe weighted, not why the model represented them that way.
+        {order === "contribution" ? "Sorted by term; the number is the rank." : "In reading order; the number is the token's position."} Each token's own term, w·h + b, at layer <span class="mono">L{trace.monitors.find((x) => x.name === m.name)?.layer ?? "?"}</span>. The score is their mean. It shows which tokens the probe weighted, not why the model represented them that way.
       </p>
     {/if}
   </section>
@@ -92,7 +104,7 @@
   }
   .term {
     display: grid;
-    grid-template-columns: minmax(80px, 160px) minmax(0, 1fr) 64px;
+    grid-template-columns: 28px minmax(70px, 140px) minmax(0, 1fr) 64px;
     align-items: center;
     gap: 10px;
     width: 100%;
@@ -109,6 +121,11 @@
   }
   .term:hover {
     background: var(--raised);
+  }
+  .rank {
+    color: var(--ink-2);
+    font-size: 11.5px;
+    text-align: right;
   }
   .tok {
     overflow: hidden;

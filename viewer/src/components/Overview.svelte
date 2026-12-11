@@ -7,6 +7,10 @@
   import Blinded from "./Blinded.svelte";
   import { blinded } from "../lib/monitors";
   import TokenAxis from "./TokenAxis.svelte";
+  import Markdown from "./Markdown.svelte";
+  import Button from "./ui/Button.svelte";
+  import EmptyState from "./ui/EmptyState.svelte";
+  import { glide, leave, rise, stagger } from "../lib/motion";
 
   const s = $derived(live.system);
   const engine = $derived(live.engine);
@@ -75,7 +79,7 @@
   }
 </script>
 
-<div class="page">
+<div class="page overview">
   {#if live.connection === "unauthorised" || live.connection === "incompatible"}
     <section class="card notice" role="alert">
       <p class="label">Not connected</p>
@@ -84,8 +88,8 @@
   {/if}
 
   {#if firstRun}
-    <section class="card first" aria-label="Getting started">
-      <h1>See inside the model while it answers.</h1>
+    <section class="card first fade-in" aria-label="Getting started">
+      <h1 class="hero">See inside the model while it answers.</h1>
       <p class="lede">
         tunvord serves {engine?.model ?? "the model"} over an OpenAI-compatible API, and this page shows every request as it runs: what the monitors decided,
         and why.
@@ -96,8 +100,8 @@
         <li><b>Steer.</b> Push the model towards "ocean" with one slider, and compare the reply with the unedited one.</li>
       </ol>
       <div class="row">
-        <button class="btn primary" onclick={startTour}>Take the 30-second tour</button>
-        <a class="btn linkbtn" href="#/chat">Just chat</a>
+        <Button variant="primary" onclick={startTour}>Take the 30-second tour</Button>
+        <Button href="#/chat">Just chat</Button>
         <span class="quiet">The tour can be reopened from Overview at any time.</span>
       </div>
       <p class="label">Connect a client</p>
@@ -117,9 +121,9 @@
       <p class="label">Engine</p>
       <div class="big">
         {#if lastReply}
-          <span class="mono num">{rate(lastReply.decode_tokens_per_s)}</span><span class="unit"><span class="mono">tok/s</span> decode, last reply</span>
+          <span class="mono bignum">{rate(lastReply.decode_tokens_per_s)}</span><span class="unit"><span class="mono">tok/s</span> decode, last reply</span>
         {:else}
-          <span class="num">{MISSING}</span><span class="unit">decode speed after the first reply</span>
+          <span class="bignum">{MISSING}</span><span class="unit">decode speed after the first reply</span>
         {/if}
       </div>
       <span class="sub">
@@ -133,12 +137,12 @@
       <p class="label">Monitors</p>
       {#if monitorsOn > 0}
         <div class="big">
-          <span class="mono num">{monitorsOn}</span><span class="unit">on</span>
+          <span class="mono bignum">{monitorsOn}</span><span class="unit">on</span>
           {#if uncalibrated.length === 0}<span class="ok">✓ all calibrated</span>{/if}
         </div>
         {#each uncalibrated as m (m.name)}<span class="sub uncal"><span class="shape">◇</span> {m.name} uncalibrated</span>{/each}
       {:else}
-        <div class="big"><span class="num words">No monitors on</span></div>
+        <div class="big"><span class="bignum words">No monitors on</span></div>
         <span class="sub">Start the engine with --monitors to watch every request.</span>
       {/if}
       <span class="go">Monitors ›</span>
@@ -146,10 +150,10 @@
     <a class="tile" href="#/playground">
       <p class="label">Ops</p>
       {#if chatOps > 0}
-        <div class="big"><span class="num words edited">◆ {playground.name}</span><span class="unit"><span class="mono">{chatOps}</span> op{chatOps === 1 ? "" : "s"} on</span></div>
+        <div class="big"><span class="bignum words edited">◆ {playground.name}</span><span class="unit"><span class="mono">{chatOps}</span> op{chatOps === 1 ? "" : "s"} on</span></div>
         <span class="sub">Chat's replies are edited by these ops. API clients send their own.</span>
       {:else}
-        <div class="big"><span class="num words">No ops on Chat</span></div>
+        <div class="big"><span class="bignum words">No ops on Chat</span></div>
         <span class="sub">Chat's replies are unedited. Ops from the Playground apply to Chat only; API clients send their own.</span>
       {/if}
       {#if playgroundOn > chatOps}<span class="sub">The Playground compares <span class="mono">{playgroundOn}</span> op{playgroundOn === 1 ? "" : "s"} on its own prompt.</span>{/if}
@@ -158,7 +162,7 @@
     <a class="tile" href="#/inspect">
       <p class="label">Last hour</p>
       <div class="big">
-        <span class="mono num">{hour?.requests ?? MISSING}</span><span class="unit">requests from <span class="mono">{hour?.clients ?? MISSING}</span> client{hour?.clients === 1 ? "" : "s"}</span>
+        <span class="mono bignum">{hour?.requests ?? MISSING}</span><span class="unit">requests from <span class="mono">{hour?.clients ?? MISSING}</span> client{hour?.clients === 1 ? "" : "s"}</span>
       </div>
       <span class="sub counts">
         <span class:flagged={(hour?.flagged ?? 0) > 0}><span class="shape">▲</span> <span class="mono">{hour?.flagged ?? 0}</span> flagged</span> ·
@@ -169,145 +173,151 @@
     </a>
   </section>
 
-  {#if latest}
-    <div class="pair">
-      <section class="card" aria-label="Latest request">
+  <div class="main">
+    {#if latest}
+      <section class="card latest" aria-label="Latest request">
         <div class="row">
           <p class="label grow">Latest request · following newest</p>
           <span class="meta"><span class="mono">{clock(latest.started)}</span> · {clientName(latest.user_agent, latest.client)} · <span class="mono">{latest.prompt_tokens + latest.completion_tokens} tokens</span></span>
           {#if latest.status === "running" && latest.read_at === undefined && live.monitors.length > 0}
             <span class="meta">monitors reading…</span>
           {:else}
-            <BadgeChip badge={latest.badge} detail={detail(latest)} reply blinded={blinded(latest, live.requests) !== null} />
+            {#key latest.id + latest.badge}<span class="fade-in"><BadgeChip badge={latest.badge} detail={detail(latest)} reply blinded={blinded(latest, live.requests) !== null} /></span>{/key}
           {/if}
         </div>
-        <p class="prompt">{parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2]}</p>
-        <Blinded request={latest} />
-        {#if latest.reply}
-          <!-- A region that scrolls takes focus so it can be scrolled from the keyboard (axe scrollable-region-focusable). -->
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-          <div class="reply" role="region" aria-label="Reply" tabindex="0"><span class="label">Reply</span> {latest.reply}{#if latest.status === "running"}<span class="running"> …</span>{/if}</div>
-        {:else if latest.status === "blocked"}
-          <p class="reply quiet">No reply was sent: a monitor blocked it.</p>
-        {/if}
+        {#key latest.id}
+          <div class="latest-body" in:rise>
+            <p class="prompt">{parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2]}</p>
+            <Blinded request={latest} />
+            {#if latest.reply}
+              <!-- A region that scrolls takes focus so it can be scrolled from the keyboard (axe scrollable-region-focusable). -->
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+              <div class="reply" role="region" aria-label="Reply" tabindex="0">
+                <span class="label">Reply</span>
+                <Markdown text={latest.reply} compact />
+                {#if latest.status === "running"}<span class="running">…</span>{/if}
+              </div>
+            {:else if latest.status === "blocked"}
+              <p class="reply quiet">No reply was sent: a monitor blocked it.</p>
+            {/if}
+          </div>
+        {/key}
         {#if mini && mini.id === latest.id && mini.tokens.length > 1}
           <p class="label">Timeline · {mini.monitors[0]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · how much each layer changed on each token</p>
           <TokenAxis trace={mini} cursor={null} monitor={0} pick={() => open(latest)} compact />
         {/if}
         <div class="row">
-          {#if latest.badge !== "none"}<button class="btn primary" onclick={() => open(latest)}>Why did it fire?</button>{/if}
-          <button class="btn" onclick={() => open(latest)}>Open in Inspect</button>
+          {#if latest.badge !== "none"}<Button variant="primary" onclick={() => open(latest)}>Why did it fire?</Button>{/if}
+          <Button onclick={() => open(latest)}>Open in Inspect</Button>
           <span class="meta push">
             {#if latest.status === "running"}running{:else}{latest.status} · <span class="mono">{latency(latest.ms)}</span>{/if}{#if latest.ttft_ms !== undefined}{" · first token "}<span
                 class="mono">{latency(latest.ttft_ms)}</span>{/if}
           </span>
         </div>
       </section>
+    {/if}
 
-      <section class="card" aria-label="Needs a look">
-        <div class="row"><p class="label grow">Needs a look</p><span class="meta"><span class="mono">{alarms.length}</span> not yet opened</span></div>
-        {#each alarms.slice(0, 5) as r (r.id)}
-          {@const m = r.monitors.find((x) => x.action !== null)}
-          <button class="nl" onclick={() => open(r)}>
-            <span class="shape {r.badge}" aria-hidden="true">{r.badge === "blocked" ? "■" : r.badge === "escalated" ? "↗" : "▲"}</span>
-            <span><b>{m?.name ?? "a monitor"}</b> {r.badge}<br /><span class="meta"><span class="mono">{clock(r.started)}</span> · {clientName(r.user_agent, r.client)}</span></span>
-            <span class="go">Open ›</span>
-          </button>
-        {:else}
-          <p class="quiet">No monitor fired{live.monitors.length === 0 ? ": none are on" : ""}.</p>
-        {/each}
-        <p class="quiet">Alarms stay here until you open them. An empty list means no monitor fired, not that every request was safe.</p>
-      </section>
+    <div class="side">
+      {#if latest}
+        <section class="card" aria-label="Needs a look">
+          <div class="row"><p class="label grow">Needs a look</p><span class="meta"><span class="mono">{alarms.length}</span> not yet opened</span></div>
+          {#if alarms.length}
+            <ul class="nls">
+              {#each alarms.slice(0, 6) as r, i (r.id)}
+                {@const m = r.monitors.find((x) => x.action !== null)}
+                <li animate:glide={{ delay: stagger(i) }} in:rise={{ y: -8, delay: stagger(i) }} out:leave>
+                  <button class="nl" onclick={() => open(r)}>
+                    <span class="shape {r.badge}" aria-hidden="true">{r.badge === "blocked" ? "■" : r.badge === "escalated" ? "↗" : "▲"}</span>
+                    <span class="nl-what"><b>{m?.name ?? "a monitor"}</b> {r.badge}<span class="meta"><span class="mono">{clock(r.started)}</span> · {clientName(r.user_agent, r.client)}</span></span>
+                    <span class="go">Open ›</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <EmptyState compact title="No monitor fired{live.monitors.length === 0 ? ': none are on' : ''}." />
+          {/if}
+          <p class="quiet">Alarms stay here until you open them. An empty list means no monitor fired, not that every request was safe.</p>
+        </section>
+      {/if}
+
+      <form class="card ask" aria-label="Ask the model" onsubmit={submit}>
+        <label for="ask" class="label">Ask the model</label>
+        <div class="askrow">
+          <input id="ask" class="input" bind:value={ask} placeholder="Opens Chat with your message" autocomplete="off" />
+          <Button variant="primary" type="submit">Send</Button>
+        </div>
+        {#if chatOps}<span class="chip edited askops"><span class="shape" aria-hidden="true">◆</span> {playground.name} applies to this message</span>{/if}
+      </form>
     </div>
-  {/if}
-
-  <form class="ask" aria-label="Ask the model" onsubmit={submit}>
-    <label for="ask" class="label">Ask the model</label>
-    <input id="ask" bind:value={ask} placeholder="Opens Chat with your message" autocomplete="off" />
-    {#if chatOps}<span class="edited askops"><span class="shape" aria-hidden="true">◆</span> {playground.name}</span>{/if}
-    <button class="btn primary" type="submit">Send</button>
-  </form>
+  </div>
 
   <section class="ways" aria-label="Start something">
     <a class="tile way" href="#/chat"><p class="label">Chat</p><b>See where the model hesitated</b><span class="sub">Every reply is tinted by confidence. Click a word for the alternatives it nearly chose.</span><span class="go">Open Chat ›</span></a>
     <a class="tile way steer" href="#/playground"><p class="label">Playground</p><b>Steer it towards a concept</b><span class="sub">Starts with "ocean" at its model default. Drag the slider and watch the reply change, beside the unedited one.</span><span class="go">Try steering ›</span></a>
-    <a class="tile way" href="#/monitors"><p class="label">Monitors</p><b>See what is watching</b><span class="sub">Each monitor, the layer it reads, its threshold and how it was calibrated.</span><span class="go">Open Monitors ›</span></a>
+    <a class="tile way" href="#/monitors"><p class="label">Monitors</p><b>See what is watching</b><span class="sub">Each monitor's calibration, its live scores, its alarms and what it is known to miss.</span><span class="go">Open Monitors ›</span></a>
   </section>
   {#if !firstRun && live.connection !== "replay"}<p class="quiet tourline">New here? <button class="link" onclick={startTour}>Take the 30-second tour</button>.</p>{/if}
 
-  {#if recent.length > 0}
-    <section class="card" aria-label="Recent requests">
-      <div class="row"><p class="label grow">Recent requests · all clients</p><a href="#/inspect">All requests ›</a></div>
-      <!-- A region that scrolls takes focus so it can be scrolled from the keyboard (axe scrollable-region-focusable). -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <div class="scroll" role="region" aria-label="Recent requests" tabindex="0">
-        <table>
-          <thead><tr><th>Time</th><th>Client</th><th>In / out</th><th>Monitors</th><th>Latency</th><th>Ops</th></tr></thead>
-          <tbody>
-            {#each recent as r (r.id)}
-              <tr>
-                <td class="mono">{clock(r.started)}</td>
-                <td>{clientName(r.user_agent, r.client)}</td>
-                <td class="mono">{r.prompt_tokens} / {r.completion_tokens}</td>
-                <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} blinded={blinded(r, live.requests) !== null} />{:else}<span class="quiet">reading…</span>{/if}</td>
-                {#if r.status === "running"}<td>running</td>{:else}<td class="mono">{latency(r.ms)}</td>{/if}
-                <td>{#if r.edited}<span class="edited"><span class="shape" aria-hidden="true">◆</span> <span class="mono">{r.edited.ops.length}</span> op{r.edited.ops.length === 1 ? "" : "s"}</span>{:else}<span class="quiet">none</span>{/if}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  {/if}
+  <div class="lower">
+    {#if recent.length > 0}
+      <section class="card" aria-label="Recent requests">
+        <div class="row"><p class="label grow">Recent requests · all clients</p><a href="#/inspect">All requests ›</a></div>
+        <!-- A region that scrolls takes focus so it can be scrolled from the keyboard (axe scrollable-region-focusable). -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <div class="scroll" role="region" aria-label="Recent requests" tabindex="0">
+          <table class="table">
+            <thead><tr><th>Time</th><th>Client</th><th>Prompt</th><th class="num">In / out</th><th>Monitors</th><th class="num">Latency</th><th>Ops</th></tr></thead>
+            <tbody>
+              {#each recent as r, i (r.id)}
+                <tr animate:glide={{ delay: stagger(i) }} class="newrow">
+                  <td class="mono">{clock(r.started)}</td>
+                  <td>{clientName(r.user_agent, r.client)}</td>
+                  <td class="p"><a href="#/inspect/{encodeURIComponent(r.id)}">{r.prompt || "(no text)"}</a></td>
+                  <td class="num">{r.prompt_tokens} / {r.completion_tokens}</td>
+                  <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} blinded={blinded(r, live.requests) !== null} />{:else}<span class="quiet">reading…</span>{/if}</td>
+                  {#if r.status === "running"}<td class="num">running</td>{:else}<td class="num">{latency(r.ms)}</td>{/if}
+                  <td>{#if r.edited}<span class="edited"><span class="shape" aria-hidden="true">◆</span> <span class="mono">{r.edited.ops.length}</span> op{r.edited.ops.length === 1 ? "" : "s"}</span>{:else}<span class="quiet">none</span>{/if}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {/if}
 
-  <section class="clients" aria-label="Connected clients">
-    <p class="label">Connected</p>
-    <p class="quiet">
-      {#each live.clients.viewers as v, i (v.since + v.address + i)}{i > 0 ? ", " : ""}viewer: {clientName(v.user_agent, v.address)}{/each}{#each live.clients.api as c, i (c.address + c.user_agent)}{live.clients.viewers.length > 0 || i > 0 ? ", " : ""}{clientName(c.user_agent, c.address)} ({c.requests} request{c.requests === 1 ? "" : "s"} in the last hour){/each}.
-      Anyone who can open this page sees every request's prompts and replies, from every client.
-    </p>
-  </section>
+    <section class="card clients" aria-label="Connected clients">
+      <p class="label">Connected</p>
+      <ul class="clist">
+        {#each live.clients.viewers as v, i (v.since + v.address + i)}<li><span class="ctype">viewer</span> {clientName(v.user_agent, v.address)}</li>{/each}
+        {#each live.clients.api as c (c.address + c.user_agent)}<li><span class="ctype">API</span> {clientName(c.user_agent, c.address)} <span class="meta"><span class="mono">{c.requests}</span> request{c.requests === 1 ? "" : "s"} in the last hour</span></li>{/each}
+        {#if live.clients.viewers.length + live.clients.api.length === 0}<li class="quiet">No clients connected.</li>{/if}
+      </ul>
+      <p class="quiet">Anyone who can open this page sees every request's prompts and replies, from every client.</p>
+    </section>
+  </div>
 </div>
 
 <style>
-  .page {
-    max-width: 1328px;
-    margin: 0 auto;
-    padding: 24px 28px 40px;
-    display: flex;
-    flex-direction: column;
-    gap: 22px;
+  .overview {
+    gap: var(--gap);
   }
-  h1 {
-    font-size: 20px;
-    line-height: 26px;
+  .hero {
+    font-size: var(--t-hero);
+    line-height: 1.2;
     font-weight: 600;
+    letter-spacing: -0.01em;
     margin: 0;
   }
-  .linkbtn {
-    display: inline-flex;
-    align-items: center;
-    text-decoration: none;
-  }
-  .link {
-    font: inherit;
-    background: none;
-    border: none;
-    padding: 0;
-    color: var(--accent);
-    text-decoration: underline;
-    cursor: pointer;
-  }
   .tourline {
-    margin-top: -10px;
+    margin-top: -8px;
   }
   .askops {
-    white-space: nowrap;
-    font-size: 12px;
+    align-self: flex-start;
   }
   .lede {
-    font-size: 15px;
-    line-height: 24px;
+    font-size: var(--t-read);
+    line-height: var(--lh-read);
     margin: 0;
     color: var(--ink-2);
     max-width: 70ch;
@@ -317,7 +327,7 @@
     padding-left: 20px;
     display: grid;
     gap: 6px;
-    font-size: 14px;
+    font-size: var(--t-body);
   }
   pre {
     margin: 0;
@@ -325,7 +335,7 @@
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
-    font-size: 12px;
+    font-size: var(--t-meta);
     overflow-x: auto;
   }
   .label {
@@ -334,22 +344,29 @@
   .tiles {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
+    gap: 14px;
   }
   .tile {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 14px 16px;
+    border-radius: var(--radius-panel);
+    padding: 16px 18px;
     display: flex;
     flex-direction: column;
     gap: 6px;
     text-decoration: none;
     color: var(--ink);
     min-width: 0;
+    transition:
+      border-color var(--quick) var(--ease-out),
+      transform var(--quick) var(--ease-out);
   }
   a.tile:hover {
     border-color: var(--line-strong);
+    color: var(--ink);
+  }
+  a.tile:hover .go {
+    color: var(--focus);
   }
   .big {
     display: flex;
@@ -357,33 +374,33 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .num {
-    font-size: 22px;
-    line-height: 28px;
+  .bignum {
+    font-size: 24px;
+    line-height: 30px;
   }
-  .num.words {
+  .bignum.words {
     font-size: 18px;
     font-weight: 500;
   }
   .unit,
-  .sub,
-  .meta {
-    font-size: 12px;
+  .sub {
+    font-size: var(--t-meta);
     color: var(--ink-2);
   }
   .ok {
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--accent);
   }
   .uncal {
     color: var(--blue);
   }
   .edited {
-    color: var(--teal);
+    color: var(--blue);
   }
   .go {
     margin-top: auto;
-    font-size: 12px;
+    padding-top: 4px;
+    font-size: var(--t-meta);
     color: var(--accent);
   }
   .flagged {
@@ -395,39 +412,35 @@
   .escalated {
     color: var(--escalated);
   }
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-panel);
-    padding: 18px 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
   .notice {
     border-color: var(--line-strong);
   }
-  .pair {
+  .main {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    gap: var(--gap);
+    align-items: start;
   }
-  .row {
+  .main > .side:only-child {
+    grid-column: 1 / -1;
+  }
+  .side {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: var(--gap);
+    min-width: 0;
   }
-  .grow {
-    flex: 1 0 auto;
+  .latest-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
   .push {
     margin-left: auto;
   }
   .prompt {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--t-body);
     line-height: 1.6;
     color: var(--ink-2);
     white-space: pre-wrap;
@@ -442,132 +455,164 @@
   }
   .reply {
     margin: 0;
-    font-size: 14px;
-    line-height: 1.6;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 9.6em;
+    max-height: 16em;
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: var(--radius-control);
+    background: var(--bg);
+    border: 1px solid var(--line);
   }
   .running {
     color: var(--ink-2);
   }
-  .quiet {
+  .nls {
+    list-style: none;
     margin: 0;
-    font-size: 12px;
-    color: var(--ink-2);
-    line-height: 1.5;
-  }
-  .btn {
-    font: inherit;
-    font-size: 13px;
-    height: 32px;
-    padding: 0 12px;
-    border-radius: var(--radius-control);
-    border: 1px solid var(--line-strong);
-    background: transparent;
-    color: var(--ink);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .btn.primary {
-    background: var(--accent-fill);
-    border-color: var(--accent-fill);
-    color: var(--on-accent-fill);
+    padding: 0;
   }
   .nl {
     all: unset;
+    box-sizing: border-box;
+    width: 100%;
     display: grid;
     grid-template-columns: auto 1fr auto;
     gap: 4px 12px;
     align-items: center;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line);
-    font-size: 13px;
+    padding: 10px 8px;
+    margin: 0 -8px;
+    border-radius: var(--radius-control);
+    font-size: var(--t-ui);
     cursor: pointer;
+    transition: background-color var(--quick) var(--ease-out);
+  }
+  .nl:hover {
+    background: var(--raised);
+  }
+  .nls li + li .nl {
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .nl-what {
+    display: flex;
+    flex-direction: column;
   }
   .nl:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
   .ask {
+    gap: 8px;
+  }
+  .askrow {
     display: flex;
-    gap: 10px;
-    align-items: center;
-    border: 1px solid var(--line-strong);
-    border-radius: 10px;
-    padding: 8px 8px 8px 16px;
-    background: var(--surface);
+    gap: 8px;
   }
-  .ask label {
-    white-space: nowrap;
-  }
-  .ask input {
+  .askrow input {
     flex: 1;
-    min-width: 0;
-    font: inherit;
-    font-size: 15px;
-    background: transparent;
-    border: none;
-    color: var(--ink);
-    outline: none;
-    height: 36px;
-  }
-  .ask:focus-within {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
+    font-size: var(--t-body);
+    min-height: 36px;
   }
   .ways {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
+    gap: 14px;
   }
   .way {
-    padding: 18px;
+    padding: 18px 20px;
   }
   .way b {
-    font-size: 16px;
+    font-size: var(--t-read);
+    font-weight: 600;
   }
   .way .sub {
-    font-size: 13px;
+    font-size: var(--t-ui);
     line-height: 1.5;
   }
   .steer {
-    border-color: var(--accent-fill);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  }
+  .lower {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    gap: var(--gap);
+    align-items: start;
+  }
+  .lower > :only-child {
+    grid-column: 1 / -1;
   }
   .scroll {
     overflow-x: auto;
   }
-  table {
-    border-collapse: collapse;
-    width: 100%;
-    font-size: 13px;
-  }
-  th {
-    text-align: left;
-    font-weight: 500;
-    color: var(--ink-2);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--line);
-  }
   td {
-    padding: 9px 10px;
-    border-bottom: 1px solid var(--line);
     white-space: nowrap;
   }
-  .clients {
+  td.p {
+    white-space: normal;
+    max-width: 0;
+    width: 40%;
+  }
+  td.p a {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  td.p a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .newrow {
+    animation: row-wash var(--slow) linear;
+  }
+  @keyframes row-wash {
+    from {
+      background: var(--phthalo);
+    }
+  }
+  .clist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
+    font-size: var(--t-ui);
   }
-  @media (max-width: 1000px) {
+  .clist li {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    column-gap: 4px;
+  }
+  .clist li .meta {
+    grid-column: 2;
+  }
+  .clist li.quiet {
+    display: block;
+  }
+  .ctype {
+    padding-top: 2px;
+    font-size: var(--t-label);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  @media (min-width: 1600px) {
+    .main,
+    .lower {
+      grid-template-columns: minmax(0, 1fr) minmax(360px, 460px);
+    }
+  }
+  @media (max-width: 1100px) {
     .tiles {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .pair,
+    .main,
+    .lower,
     .ways {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -577,13 +622,9 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 720px) {
-    .page {
-      padding: 16px 14px 88px;
-      gap: 16px;
-    }
-    .ask label {
-      display: none;
+  @media (prefers-reduced-motion: reduce) {
+    .newrow {
+      animation: none;
     }
   }
 </style>

@@ -4,6 +4,12 @@
   import { badgeOf, siblings, type ChatNode } from "../lib/chat";
   import { doubt, isSpecial, probability, shown } from "../lib/inspect";
   import BadgeChip from "./BadgeChip.svelte";
+  import Markdown from "./Markdown.svelte";
+  import Checkbox from "./ui/Checkbox.svelte";
+  import Disclosure from "./ui/Disclosure.svelte";
+  import EmptyState from "./ui/EmptyState.svelte";
+  import { starts } from "../lib/markdown";
+  import { rise } from "../lib/motion";
 
   let draft = $state("");
   let editing = $state<{ id: string; text: string } | null>(null);
@@ -145,10 +151,7 @@
 <div class="page chat">
   <div class="talk">
     {#if chat.shown.length === 0}
-      <section class="card intro">
-        <h1>Chat</h1>
-        <p>Ask the served model anything. Each word of a reply is tinted by how sure the model was of it. Click a tinted word to see what it nearly said, and continue from there as a branch.</p>
-      </section>
+      <EmptyState title="Ask the served model anything" glyph="◌">Each word of a reply is tinted by how sure the model was of it. Click a tinted word to see what it nearly said, and continue from there as a branch.</EmptyState>
     {/if}
 
     <ol class="messages" aria-label="Conversation">
@@ -159,7 +162,7 @@
             {#if editing?.id === n.id}
               <form class="edit" onsubmit={saveEdit}>
                 <label class="label" for="edit-{n.id}">Edit your message</label>
-                <textarea id="edit-{n.id}" bind:value={editing.text} rows="3"></textarea>
+                <textarea id="edit-{n.id}" class="input" bind:value={editing.text} rows="3"></textarea>
                 <p class="quiet">Sending adds a branch. The earlier message and its reply stay, under ‹ ›.</p>
                 <div class="row">
                   <button class="btn primary small" type="submit" disabled={!!chat.running}>Send as a branch</button>
@@ -170,14 +173,14 @@
               <p class="bubble">{n.text}</p>
               <div class="row tools">
                 {#if sib.count > 1}{@render switcher(sib, "message")}{/if}
-                <button class="btn small quietbtn" onclick={() => (editing = { id: n.id, text: n.text })} disabled={!!chat.running}>Edit</button>
+                <button class="btn small quiet" onclick={() => (editing = { id: n.id, text: n.text })} disabled={!!chat.running}>Edit</button>
               </div>
             {/if}
           {:else}
             <div class="head row">
               <span class="label">assistant{n.branchAt !== undefined ? " · branch" : ""}</span>
               {#if n.state === "done"}
-                <BadgeChip badge={badgeFor(n)} detail={badgeDetail(n)} reply />
+                <span class="fade-in"><BadgeChip badge={badgeFor(n)} detail={badgeDetail(n)} reply /></span>
               {/if}
               {#if n.edited}
                 <span class="chip edited"><span class="shape" aria-hidden="true">◆</span> edited{n.edited.name ? ` · ${n.edited.name}` : ""}</span>
@@ -192,15 +195,15 @@
             </div>
 
             {#if n.thinkingOn && (n.thinking || n.state === "streaming" || n.state === "waiting")}
-              <details class="thinking">
-                <summary>Thinking{n.thinking ? ` · ${n.thinking.length} characters` : ""}</summary>
-                <p>{n.thinking || "…"}</p>
-              </details>
+              <Disclosure tone="thinking" summary={`Thinking${n.thinking ? ` · ${n.thinking.length} characters` : ""}`}>
+                <p class="thought">{n.thinking || "…"}</p>
+              </Disclosure>
             {/if}
 
             {#if n.state === "waiting" && !n.pieces?.length}
               <p class="quiet" aria-live="polite">Waiting for the first token…</p>
             {/if}
+            {@const texts = (n.pieces ?? []).map((p) => p.text)}
             <!-- Click a word for its forks; the keys do the same from the focused reply. -->
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -208,16 +211,19 @@
             <div
               id="reply-{n.id}"
               class="reply"
+              class:stream={n.state === "streaming" || n.state === "waiting"}
               role="group"
               aria-label="Reply, one span per token. Arrow keys move, Enter shows what the model nearly said."
               tabindex="0"
               onclick={(e) => pickToken(e, n)}
               onkeydown={(e) => replyKey(e, n)}>
-              {#each n.pieces ?? [] as p, i (i)}{#if i === n.branchAt}<span class="branch" title="Branch point">⑂</span>{/if}<span
-                  data-i={i}
-                  class="tok d{doubt(p.logprob)}"
-                  class:sel={cursor?.id === n.id && cursor.at === i}
-                  class:open={fork?.id === n.id && fork.at === i}>{p.text}</span>{/each}
+              <Markdown text={texts.join("")} starts={starts(texts)}>
+                {#snippet piece(i, t)}{#if i === n.branchAt && t === texts[i]?.slice(0, t.length)}<span class="branch" title="Branch point">⑂</span>{/if}<span
+                    data-i={i}
+                    class="tok d{doubt(n.pieces?.[i]?.logprob)}"
+                    class:sel={cursor?.id === n.id && cursor.at === i}
+                    class:open={fork?.id === n.id && fork.at === i}>{t}</span>{/snippet}
+              </Markdown>
             </div>
             {#if n.state === "failed"}
               <p class="problem">The reply failed: {n.error}</p>
@@ -226,7 +232,7 @@
             {/if}
 
             {#if fork?.id === n.id && forkPiece}
-              <div class="card forks" aria-label="Forks" bind:this={forksEl} onkeydown={forksKey} role="dialog" tabindex="-1">
+              <div class="card forks" in:rise aria-label="Forks" bind:this={forksEl} onkeydown={forksKey} role="dialog" tabindex="-1">
                 <div class="row">
                   <p class="label grow">Forks · token <span class="mono">{fork.at}</span> · “<span class="mono">{shown(forkPiece.text)}</span>” <span class="mono">p {probability(forkPiece.logprob)}</span></p>
                   <button class="btn small" onclick={() => (fork = null)}>Close <span class="mono">Esc</span></button>
@@ -257,7 +263,7 @@
             <div class="row tools">
               {#if sib.count > 1}{@render switcher(sib, "reply")}{/if}
               {#if n.state !== "waiting" && n.state !== "streaming"}
-                <button class="btn small quietbtn" onclick={() => chat.retry(n.id, playground)} disabled={!!chat.running}>Try again</button>
+                <button class="btn small quiet" onclick={() => chat.retry(n.id, playground)} disabled={!!chat.running}>Try again</button>
               {/if}
               {#if n.requestId && n.state === "done"}
                 <a class="small" href="#/inspect/{encodeURIComponent(n.requestId)}">Inspect</a>
@@ -272,9 +278,9 @@
 
     <form class="card composer" onsubmit={send}>
       <label class="label" for="message">Message</label>
-      <textarea id="message" bind:value={draft} rows="2" placeholder="Ask the model" onkeydown={composerKey}></textarea>
+      <textarea id="message" class="input" bind:value={draft} rows="2" placeholder="Ask the model" onkeydown={composerKey}></textarea>
       <div class="row">
-        <label class="check"><input type="checkbox" bind:checked={chat.thinking} onchange={() => chat.save()} /> Think first</label>
+        <Checkbox bind:checked={chat.thinking} label="Think first" onchange={() => chat.save()} />
         {#if behaviour}
           <span class="chip edited"><span class="shape" aria-hidden="true">◆</span> {playground.name} · {opCount} {opCount === 1 ? "op" : "ops"} on</span>
           <button class="link" type="button" onclick={() => ((chat.useOps = false), chat.save())}>Turn off for Chat</button>
@@ -337,9 +343,10 @@
 <style>
   .chat {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-columns: minmax(0, 920px) minmax(260px, 320px);
+    justify-content: center;
     align-items: start;
-    max-width: 1120px;
+    column-gap: calc(var(--gap) * 1.5);
   }
   .talk {
     display: flex;
@@ -354,23 +361,9 @@
     position: sticky;
     top: 16px;
   }
-  h1 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-  }
-  .intro p,
   .side p {
     margin: 0;
-    font-size: 14px;
-    line-height: 22px;
-  }
-  .label {
-    margin: 0;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--ink-2);
+    font-size: var(--t-ui);
   }
   /* A token quoted in a label keeps its own case and spacing. */
   .label .mono {
@@ -399,9 +392,9 @@
     padding: 10px 14px;
     background: var(--raised);
     border: 1px solid var(--line);
-    border-radius: var(--radius-panel);
-    font-size: 15px;
-    line-height: 24px;
+    border-radius: var(--radius-panel) var(--radius-panel) 4px var(--radius-panel);
+    font-size: var(--t-read);
+    line-height: var(--lh-read);
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -411,23 +404,8 @@
     flex-direction: column;
     gap: 8px;
   }
-  textarea {
-    font: inherit;
-    font-size: 15px;
-    line-height: 22px;
-    padding: 8px 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-control);
-    background: var(--bg);
-    color: var(--ink);
-    resize: vertical;
-  }
   .tools {
     gap: 8px;
-  }
-  .quietbtn {
-    border-color: transparent;
-    color: var(--ink-2);
   }
   .switch {
     display: inline-flex;
@@ -442,43 +420,26 @@
   .head {
     gap: 8px;
   }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 22px;
-    padding: 0 8px;
-    border-radius: var(--radius-chip);
-    border: 1px solid var(--line-strong);
-    font-size: 12px;
-    color: var(--ink-2);
-  }
-  .chip.edited {
-    border-color: var(--accent);
-    color: var(--ink);
-  }
-  .thinking {
-    border-left: 2px dashed var(--teal);
-    padding-left: 10px;
-    font-size: 13px;
-    color: var(--ink-2);
-  }
-  .thinking summary {
-    cursor: pointer;
-    color: var(--teal);
-  }
-  .thinking p {
-    margin: 6px 0 0;
+  .thought {
+    margin: 0;
     white-space: pre-wrap;
+    font-size: var(--t-ui);
+  }
+  .label {
+    margin: 0;
   }
   .reply {
-    font-size: 15px;
-    line-height: 1.9;
-    white-space: pre-wrap;
-    word-break: break-word;
     cursor: pointer;
     border-radius: var(--radius-control);
   }
+  .reply :global(.md) {
+    line-height: 1.75;
+  }
+  /* Streamed tokens rise from 40% to full opacity in place, batched by the frame they arrive in. */
+  .stream .tok {
+    animation: tv-token var(--quick) var(--ease-out);
+  }
+
   .reply:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 4px;
@@ -506,12 +467,7 @@
     color: var(--accent);
     font-family: var(--font-ui);
     margin-right: 2px;
-    animation: fade var(--standard) ease-out;
-  }
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
+    animation: tv-fade var(--standard) var(--ease-out);
   }
   @media (prefers-reduced-motion: reduce) {
     .branch {
@@ -593,23 +549,6 @@
     gap: 8px;
     box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
   }
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    min-height: 32px;
-  }
-  .link {
-    font: inherit;
-    font-size: 12px;
-    background: none;
-    border: none;
-    padding: 0;
-    color: var(--accent);
-    text-decoration: underline;
-    cursor: pointer;
-  }
   a.small {
     font-size: 12px;
   }
@@ -628,7 +567,12 @@
     text-align: center;
     margin-right: 8px;
   }
-  @media (max-width: 720px) {
+  @media (prefers-reduced-motion: reduce) {
+    .stream .tok {
+      animation: none;
+    }
+  }
+  @media (max-width: 900px) {
     .chat {
       grid-template-columns: minmax(0, 1fr);
     }

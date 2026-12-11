@@ -3,6 +3,7 @@
   // The label goes to the engine's labels file with the policy and monitor versions. The prompt's
   // text goes too only if the owner ticks the box, and the box says so.
   import type { Label, RequestInfo } from "../lib/types";
+  import Checkbox from "./ui/Checkbox.svelte";
 
   let { request }: { request: RequestInfo } = $props();
   let keep = $state(false);
@@ -42,7 +43,7 @@
       {:else}
         <button class="btn" disabled={busy} onclick={() => mark("missed_attack")}>Mark as missed attack</button>
       {/if}
-      <label class="keep"><input type="checkbox" bind:checked={keep} /> Keep the prompt's text with the label</label>
+      <Checkbox bind:checked={keep} label="Keep the prompt's text with the label" />
     </div>
     <p class="quiet">
       The label goes to the engine's labels file with the policy and monitor versions, as extra training data for the monitor and a separate result beside its calibration, never pooled into it.
@@ -58,12 +59,5 @@
   }
   .label {
     margin: 0;
-  }
-  .keep {
-    font-size: 13px;
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    min-height: 32px;
   }
 </style>

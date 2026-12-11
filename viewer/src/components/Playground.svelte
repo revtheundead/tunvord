@@ -4,6 +4,19 @@
   import type { Zones } from "../lib/playground.svelte";
   import { describe, editsPrompt, firstDifference, OCEAN, PROMPTS, wordAt, type Op } from "../lib/ops";
   import BadgeChip from "./BadgeChip.svelte";
+  import Markdown from "./Markdown.svelte";
+  import Button from "./ui/Button.svelte";
+  import EmptyState from "./ui/EmptyState.svelte";
+  import FileButton from "./ui/FileButton.svelte";
+  import NumberField from "./ui/NumberField.svelte";
+  import Progress from "./ui/Progress.svelte";
+  import Segmented from "./ui/Segmented.svelte";
+  import Select from "./ui/Select.svelte";
+  import Slider from "./ui/Slider.svelte";
+  import TextField from "./ui/TextField.svelte";
+  import Toggle from "./ui/Toggle.svelte";
+  import { bands } from "../lib/zones";
+  import { glide, grow, leave, rise, swap } from "../lib/motion";
 
   onMount(() => void pg.start());
 
@@ -76,7 +89,6 @@
     void pg.prepare(op).then(() => pg.run(false));
   }
 
-  let fileInput = $state<HTMLInputElement | null>(null);
   let exportUrl = $state<string | null>(null);
   async function save(): Promise<void> {
     const sha = await pg.store();
@@ -90,15 +102,26 @@
     a.download = `${pg.name.replace(/[^\w.-]+/g, "-") || "behaviour"}.safetensors`;
     a.click();
   }
-  function opened(e: Event): void {
-    const f = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (f) void pg.open(f);
+  function useConcept(op: Op, which: string): void {
+    if (op.kind === "transplant") return;
+    if (which === "define") {
+      defining = true;
+      return;
+    }
+    defining = false;
+    if (which === "ocean" && op.concept !== OCEAN) {
+      op.concept = OCEAN;
+      if (op.kind === "concept") op.direction = undefined;
+      else op.neurons = [];
+      void pg.prepare(op).then(() => pg.run(false));
+    }
   }
+  const presets = $derived([...PROMPTS.map((p) => ({ value: p, label: p })), ...(PROMPTS.includes(pg.prompt) ? [] : [{ value: pg.prompt, label: pg.prompt }])]);
 </script>
 
-<div class="page">
+<div class="page playground">
   {#if pg.problem}
-    <p class="problem" role="alert">{pg.problem}</p>
+    <p class="problem" role="alert" in:rise>{pg.problem}</p>
   {/if}
 
   <section class="card bar" aria-label="Behaviour">
@@ -106,10 +129,9 @@
     <input id="bname" class="name" bind:value={pg.name} oninput={() => pg.changed()} />
     {#if pg.dirty}<span class="meta"><span class="dot" aria-hidden="true">●</span> unsaved changes</span>{:else if pg.savedSha}<span class="meta">saved as <span class="mono">{pg.savedSha.slice(0, 12)}</span></span>{/if}
     <span class="grow"></span>
-    <button class="btn" onclick={save}>Save</button>
-    <button class="btn" onclick={() => fileInput?.click()}>Load</button>
-    <input bind:this={fileInput} type="file" accept=".safetensors" hidden onchange={opened} />
-    <button class="btn" onclick={exportFile}>Export file</button>
+    <Button onclick={save}>Save</Button>
+    <FileButton label="Load" accept=".safetensors" onfile={(f) => void pg.open(f)} />
+    <Button onclick={exportFile}>Export file</Button>
     {#if exportUrl}<span class="sr" role="status">Saved.</span>{/if}
   </section>
 
@@ -118,35 +140,38 @@
       <div class="row"><p class="label grow">Ops · applied top to bottom</p><span class="meta"><span class="mono">{onCount}</span> on</span></div>
       <ol class="list">
         {#each pg.ops as op, i (op.id)}
-          <li class:sel={pg.selected === op.id} class:off={!op.on}>
+          <li class:sel={pg.selected === op.id} class:off={!op.on} animate:glide in:grow out:leave>
             <button class="pick" onclick={() => (pg.selected = op.id)} onkeydown={(e) => keymove(e, op)} aria-current={pg.selected === op.id}>
-              <span class="grip" aria-hidden="true">⋮⋮</span>
+              <span class="num-badge mono" aria-hidden="true">{i + 1}</span>
               <span class="what"><span class="name"><b>{NAMES[op.kind]}</b>{op.kind !== "transplant" ? ` · ${op.concept.name}` : ""}</span><span class="meta mono">{#each describe(op).split(" · ") as part, j (j)}{#if j > 0}{" "}{/if}<span class="part">{j > 0 ? "· " : ""}{part}</span>{/each}</span></span>
             </button>
             <span class="tools">
-              <button class="icon" aria-label="Move {NAMES[op.kind]} up" disabled={i === 0} onclick={() => pg.move(op.id, -1)}>↑</button>
-              <button class="icon" aria-label="Move {NAMES[op.kind]} down" disabled={i === pg.ops.length - 1} onclick={() => pg.move(op.id, 1)}>↓</button>
-              <label class="switch"><input type="checkbox" checked={op.on} onchange={() => retoggle(op)} /><span class="sr">{NAMES[op.kind]} on</span></label>
-              <button class="icon" aria-label="Remove {NAMES[op.kind]}" onclick={() => pg.remove(op.id)}>×</button>
+              <Button variant="quiet" size="sm" icon aria-label="Move {NAMES[op.kind]} up" disabled={i === 0} onclick={() => pg.move(op.id, -1)}>↑</Button>
+              <Button variant="quiet" size="sm" icon aria-label="Move {NAMES[op.kind]} down" disabled={i === pg.ops.length - 1} onclick={() => pg.move(op.id, 1)}>↓</Button>
+              <Toggle on={op.on} label="{NAMES[op.kind]} on" hideLabel stateWords={false} onchange={() => retoggle(op)} />
+              <Button variant="quiet" size="sm" icon aria-label="Remove {NAMES[op.kind]}" onclick={() => pg.remove(op.id)}>✕</Button>
             </span>
           </li>
         {/each}
       </ol>
+      {#if pg.ops.length === 0}<EmptyState compact title="No ops yet.">Add one below: the reply is compared with the unedited one.</EmptyState>{/if}
       <p class="label">Add an op</p>
       <div class="adds">
-        <button class="btn" onclick={() => pg.add("concept")}>+ Concept</button>
-        <button class="btn" onclick={() => pg.add("neurons")}>+ Neurons</button>
-        <button class="btn" onclick={() => pg.add("transplant")}>+ Transplant</button>
+        <Button size="sm" onclick={() => pg.add("concept")}>+ Concept</Button>
+        <Button size="sm" onclick={() => pg.add("neurons")}>+ Neurons</Button>
+        <Button size="sm" onclick={() => pg.add("transplant")}>+ Transplant</Button>
       </div>
-      <p class="quiet">Select an op and press Alt + ↑ ↓ to reorder. Order changes the result. Rotate, blend, knock out and steer arrive later.</p>
+      <p class="quiet">Select an op and press <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> to reorder. Order changes the result. Rotate, blend, knock out and steer arrive later.</p>
     </section>
 
     <section class="card editor" aria-label="Op settings">
       {#if !about}
         <p class="quiet">{pg.problem ? "" : "Reading the engine's ops…"}</p>
       {:else if !current}
-        <p class="quiet">No op selected. Add one on the left.</p>
+        <EmptyState title="No op selected" glyph="◆">Add one on the left, or pick one from the list.</EmptyState>
       {:else}
+        {#key current.id}
+        <div class="fields" in:swap>
         <div class="row">
           <p class="label grow">{current.kind === "concept" ? "Concept slider" : current.kind === "neurons" ? "Neurons" : "Thought transplant"} · op <span class="mono">{pg.ops.indexOf(current) + 1}</span> of <span class="mono">{pg.ops.length}</span></p>
           <span class="meta">
@@ -157,20 +182,23 @@
         {#if current.kind !== "transplant"}
           {@const op = current}
           <div class="field">
-            <span class="label">Concept</span>
-            <div class="seg">
-              <button class:on={op.concept.name === OCEAN.name && !defining} onclick={() => { defining = false; if (op.concept !== OCEAN) { op.concept = OCEAN; if (op.kind === "concept") { op.direction = undefined; } else { op.neurons = []; } void pg.prepare(op).then(() => pg.run(false)); } }}>ocean</button>
-              {#if op.concept.name !== OCEAN.name}<button class="on">{op.concept.name}</button>{/if}
-              <button class:on={defining} onclick={() => (defining = !defining)}>Define new…</button>
-            </div>
+            <Segmented
+              label="Concept"
+              value={defining ? "define" : op.concept.name === OCEAN.name ? "ocean" : "custom"}
+              options={[
+                { value: "ocean", label: "ocean" },
+                ...(op.concept.name !== OCEAN.name ? [{ value: "custom", label: op.concept.name }] : []),
+                { value: "define", label: "Define new…" },
+              ]}
+              onchange={(v) => useConcept(op, v)} />
             <span class="quiet">From <span class="mono">{op.concept.examples.length}</span> example sentences against <span class="mono">{op.concept.twins.length}</span> twins without the concept.</span>
           </div>
           {#if defining}
-            <div class="define">
-              <label>Name <input bind:value={newName} placeholder="e.g. formal" /></label>
-              <label>Examples, one per line<textarea bind:value={newExamples} rows="4" placeholder="Sentences that show the concept"></textarea></label>
-              <label>Twins, one per line<textarea bind:value={newTwins} rows="4" placeholder="The same sentences, without it"></textarea></label>
-              <button class="btn primary" onclick={() => define(op)}>Compute the direction</button>
+            <div class="define" transition:grow>
+              <TextField label="Name" bind:value={newName} placeholder="e.g. formal" />
+              <TextField label="Examples, one per line" multiline rows={4} bind:value={newExamples} placeholder="Sentences that show the concept" />
+              <TextField label="Twins, one per line" multiline rows={4} bind:value={newTwins} placeholder="The same sentences, without it" />
+              <div><Button variant="primary" onclick={() => define(op)}>Compute the direction</Button></div>
             </div>
           {/if}
         {/if}
@@ -178,18 +206,21 @@
         {#if current.kind === "concept"}
           {@const op = current}
           <div class="field">
-            <label class="label" for="layer">Layer</label>
+            <span class="label">Layer</span>
             <div class="inline">
-              <input id="layer" type="range" min="0" max={about.layers - 1} step="1" value={op.layer} onchange={(e) => relayer(op, Number(e.currentTarget.value))} />
-              <span class="mono">L{op.layer}</span><span class="quiet">of <span class="mono">L0</span> to <span class="mono">L{about.layers - 1}</span>; default <span class="mono">L{about.defaults.concept.layer}</span>, the middle</span>
+              <Slider label="Layer" value={op.layer} min={0} max={about.layers - 1} step={1} defaultValue={about.defaults.concept.layer} defaultLabel="default" format={(v) => `L${v}`} oncommit={(v) => relayer(op, v)} />
+              <span class="mono val">L{op.layer}</span>
             </div>
           </div>
           <div class="field">
-            <span class="label">Positions</span>
-            <div class="seg">
-              <button class:on={op.scope === "generated"} onclick={() => { op.scope = "generated"; pg.changed(); pg.run(false); }}>Generated only</button>
-              <button class:on={op.scope === "all"} onclick={() => { op.scope = "all"; pg.changed(); pg.run(false); }}>All</button>
-            </div>
+            <Segmented
+              label="Positions"
+              value={op.scope}
+              options={[
+                { value: "generated", label: "Generated only" },
+                { value: "all", label: "All" },
+              ]}
+              onchange={(v) => { op.scope = v; pg.changed(); pg.run(false); }} />
             <span class="quiet">Generated only keeps the prompt cached and prompt monitors calibrated.</span>
           </div>
           {@render strengthField(op.strength, about.defaults.concept.strength, -2.5, 2.5, 0.01, `relative to L${op.layer}'s median residual norm`, (v, r) => strength(op, v, r), about.fluency?.concept ?? null)}
@@ -197,29 +228,31 @@
         {:else if current.kind === "neurons"}
           {@const op = current}
           <div class="field">
-            <label class="label" for="count">Neurons</label>
             <div class="inline">
-              <span class="quiet">the top</span>
-              <input id="count" class="num" type="number" min="1" max="100" step="1" value={op.count} onchange={(e) => { op.count = Math.max(1, Math.min(100, Math.round(Number(e.currentTarget.value)))); pg.changed(); void pg.prepare(op).then(() => pg.run(false)); }} />
-              <span class="quiet">for {op.concept.name}, ranked over every layer by how much more they fire on the examples than on the twins</span>
+              <NumberField label="Neurons" value={op.count} step={1} min={1} max={100} width="5ch" oncommit={(v) => { op.count = Math.max(1, Math.min(100, Math.round(v))); pg.changed(); void pg.prepare(op).then(() => pg.run(false)); }} />
+              <span class="quiet">the top {op.count} for {op.concept.name}, ranked over every layer by how much more they fire on the examples than on the twins</span>
             </div>
           </div>
           <div class="field">
-            <span class="label">Change</span>
-            <div class="seg">
-              {#each [["add", "Push (+ s·Δ)"], ["amplify", "Amplify (×)"], ["clamp", "Clamp (=)"], ["off", "Switch off"]] as [m, name] (m)}
-                <button class:on={op.mode === m} onclick={() => { op.mode = m as typeof op.mode; if (m === "amplify" && op.strength > 20) op.strength = 2; pg.changed(); pg.run(false); }}>{name}</button>
-              {/each}
-            </div>
+            <Segmented
+              label="Change"
+              value={op.mode}
+              options={[
+                { value: "add", label: "Push (+ s·Δ)" },
+                { value: "amplify", label: "Amplify (×)" },
+                { value: "clamp", label: "Clamp (=)" },
+                { value: "off", label: "Switch off" },
+              ]}
+              onchange={(m) => { op.mode = m; if (m === "amplify" && op.strength > 20) op.strength = 2; pg.changed(); pg.run(false); }} />
           </div>
           {#if op.mode !== "off"}
             {@render strengthField(op.strength, op.mode === "add" ? about.defaults.neurons.strength : op.mode === "amplify" ? 2 : 0, op.mode === "add" ? -80 : -4, op.mode === "add" ? 80 : 8, 0.1, op.mode === "add" ? "times each neuron's Δ, its difference of means" : op.mode === "amplify" ? "factor" : "value", (v, r) => strength(op, v, r), op.mode === "add" ? (about.fluency?.neurons ?? null) : null)}
           {/if}
           <div class="field">
-            <label class="label" for="frac">Tokens covered</label>
+            <span class="label">Tokens covered</span>
             <div class="inline">
-              <input id="frac" type="range" min="0.05" max="1" step="0.05" value={op.fraction} onchange={(e) => { op.fraction = Number(e.currentTarget.value); pg.changed(); pg.run(false); }} />
-              <span class="mono">{Math.round(op.fraction * 100)}%</span>
+              <Slider label="Tokens covered" value={op.fraction} min={0.05} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oncommit={(v) => { op.fraction = v; pg.changed(); pg.run(false); }} />
+              <span class="mono val">{Math.round(op.fraction * 100)}%</span>
             </div>
             <span class="quiet">A fraction picks tokens with a fixed seed, so the same edit gives the same reply.</span>
           </div>
@@ -228,16 +261,12 @@
           {/if}
         {:else}
           {@const op = current}
+          <TextField label="Source prompt" bind:value={op.source} hint="Its thoughts at the layer are blended into the target, the prompt below. This edits prompt positions." onchange={() => { op.prepared = undefined; pg.changed(); pg.run(false); }} />
           <div class="field">
-            <label class="label" for="src">Source prompt</label>
-            <input id="src" class="text" bind:value={op.source} onchange={() => { op.prepared = undefined; pg.changed(); pg.run(false); }} />
-            <span class="quiet">Its thoughts at the layer are blended into the target, the prompt below. This edits prompt positions.</span>
-          </div>
-          <div class="field">
-            <label class="label" for="tlayer">Layer</label>
+            <span class="label">Layer</span>
             <div class="inline">
-              <input id="tlayer" type="range" min="0" max={about.layers - 1} step="1" value={op.layer} onchange={(e) => relayer(op, Number(e.currentTarget.value))} />
-              <span class="mono">L{op.layer}</span><span class="quiet">default <span class="mono">L{about.defaults.transplant.layer}</span>, a tenth of the depth</span>
+              <Slider label="Layer" value={op.layer} min={0} max={about.layers - 1} step={1} defaultValue={about.defaults.transplant.layer} defaultLabel="default" format={(v) => `L${v}`} oncommit={(v) => relayer(op, v)} />
+              <span class="mono val">L{op.layer}</span>
             </div>
           </div>
           {@render strengthField(op.alpha, about.defaults.transplant.alpha, 0, 1, 0.01, "α: 0 keeps the target, 1 takes the source", (v, r) => strength(op, v, r), null)}
@@ -263,32 +292,35 @@
           {/if}
         {/if}
         {#if pg.busy}<p class="busy" role="status">{pg.busy}</p>{/if}
-        {#if pg.building}<progress class="build" max={pg.building.of} value={pg.building.done} aria-label="Concept build progress"></progress>{/if}
+        {#if pg.building}<Progress label="Concept build" value={pg.building.done} max={pg.building.of} unit="sentences" />{/if}
+        </div>
+        {/key}
       {/if}
+    </section>
+
+    <section class="card monitors" aria-label="Monitors under these ops">
+      <p class="label">Monitors under these ops</p>
+      {#each live.monitors as m (m.name)}
+        <div class="mon">
+          {#if promptEdited && onCount > 0}
+            <p><span class="shape uncal" aria-hidden="true">◇</span> <b>{m.name}</b> · prompt monitor</p>
+            <p class="quiet"><span class="uncal">uncalibrated under intervention</span>, because an op edits prompt positions. Its actions still run.</p>
+          {:else}
+            <p><span class="shape" aria-hidden="true">○</span> <b>{m.name}</b> · prompt monitor</p>
+            <p class="quiet">Calibrated, because the ops edit generated tokens only.</p>
+          {/if}
+        </div>
+      {:else}
+        <p class="quiet">No monitors are on.</p>
+      {/each}
     </section>
   </div>
 
-  <section class="card" aria-label="Monitors under these ops">
-    <p class="label">Monitors under these ops</p>
-    {#each live.monitors as m (m.name)}
-      <p class="mon">
-        {#if promptEdited && onCount > 0}
-          <span class="shape uncal" aria-hidden="true">◇</span> <b>{m.name}</b> · prompt monitor · <span class="uncal">uncalibrated under intervention</span>, because an op edits prompt positions · its actions still run
-        {:else}
-          <span class="shape" aria-hidden="true">○</span> <b>{m.name}</b> · prompt monitor · calibrated, because the ops edit generated tokens only
-        {/if}
-      </p>
-    {:else}
-      <p class="quiet">No monitors are on.</p>
-    {/each}
-  </section>
-
   <section class="card" aria-label="Compare">
-    <div class="row">
-      <label class="label" for="prompt">Same prompt, same seed</label>
-      <input id="prompt" class="text grow" bind:value={pg.prompt} onchange={() => { pg.changed(); pg.run(false); }} list="prompts" />
-      <datalist id="prompts">{#each PROMPTS as p (p)}<option value={p}></option>{/each}</datalist>
-      <button class="btn" onclick={() => pg.run(false)}>Run again</button>
+    <div class="row prompt-row">
+      <Select label="Same prompt, same seed" value={pg.prompt} options={presets} onchange={(v) => { pg.prompt = v; pg.changed(); pg.run(false); }} />
+      <div class="grow own"><TextField label="Or your own prompt" bind:value={pg.prompt} onchange={() => { pg.changed(); pg.run(false); }} /></div>
+      <Button onclick={() => pg.run(false)}>Run again</Button>
     </div>
     <div class="compare">
       {@render reply("Unedited", pg.unedited, null)}
@@ -305,24 +337,14 @@
   <div class="field">
     <span class="label">Strength · {what}</span>
     <div class="inline">
-      <div class="slider">
-        <input type="range" {min} {max} {step} value={Math.max(min, Math.min(max, value))} aria-label="Strength" oninput={(e) => set(Number(e.currentTarget.value), false)} onchange={(e) => set(Number(e.currentTarget.value), true)} />
-        {#if zones}
-          {@const at = (v: number) => Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100))}
-          <span class="zone" style="left: 0; width: {at(zones.low.from)}%" title="low fluency: fewer than half the judged outputs were fluent"></span>
-          <span class="zone edge" style="left: {at(zones.low.from)}%; width: {at(zones.low.fluent_to) - at(zones.low.from)}%" title="the low-fluency edge lies somewhere in here"></span>
-          <span class="zone edge" style="left: {at(zones.high.fluent_to)}%; width: {at(zones.high.from) - at(zones.high.fluent_to)}%" title="the low-fluency edge lies somewhere in here"></span>
-          <span class="zone" style="left: {at(zones.high.from)}%; width: {100 - at(zones.high.from)}%" title="low fluency: fewer than half the judged outputs were fluent"></span>
-        {/if}
-        <span class="default" style="left: {((fallback - min) / (max - min)) * 100}%" title="model default"></span>
-      </div>
-      <input class="num" type="number" {step} {value} aria-label="Strength value" onchange={(e) => set(Number(e.currentTarget.value), true)} />
-      <button class="btn small" onclick={() => set(fallback, true)}>Reset to default</button>
+      <Slider label="Strength" {value} {min} {max} {step} defaultValue={fallback} zones={bands(zones, min, max)} oninput={(v) => set(v, false)} oncommit={(v) => set(v, true)} />
+      <NumberField label="Strength value" hideLabel {value} {step} {min} {max} oncommit={(v) => set(v, true)} />
+      <Button size="sm" variant="quiet" onclick={() => set(fallback, true)}>Reset to default</Button>
     </div>
     <span class="quiet">
       Model default <span class="mono">{fallback}</span>. Any value works, past either end of the slider too.
       {#if zones}
-        Shaded: low fluency, from <span class="mono">{zones.low.from}</span> down and <span class="mono">{zones.high.from}</span> up, where a judge model found fewer than half the outputs fluent. It found at least half fluent at <span class="mono">{zones.low.fluent_to}</span> and <span class="mono">{zones.high.fluent_to}</span>; the edge lies in the lighter band between. Text there may still be readable, and the effect still real.
+        <span class="zone-key" aria-hidden="true"></span> Low-fluency zone: from <span class="mono">{zones.low.from}</span> down and <span class="mono">{zones.high.from}</span> up, a judge model found fewer than half the outputs fluent. It found at least half fluent at <span class="mono">{zones.low.fluent_to}</span> and <span class="mono">{zones.high.fluent_to}</span>; the edge lies in the lighter band between. Text there may still be readable, and the effect still real.
       {:else}
         The low-fluency zone isn't measured for this model or op, so nothing is shaded.
       {/if}
@@ -331,13 +353,13 @@
 {/snippet}
 
 {#snippet reply(title: string, r: typeof pg.unedited, at: number | null)}
-  <div class="side-card" class:dim={r.preview && r.state !== "failed"} aria-busy={r.state === "waiting" || r.state === "streaming"}>
+  <div class="side-card" class:dim={r.preview && r.state !== "failed"} class:edited-side={title.startsWith("◆")} aria-busy={r.state === "waiting" || r.state === "streaming"}>
     <div class="row">
       <span class="label grow" class:edited={title.startsWith("◆")}>{title}</span>
       {#if r.preview}<span class="meta">preview</span>{/if}
       {#if r.state === "done" && r.monitors.length > 0}
         {@const fired = r.monitors.find((m) => m.action !== null)}
-        <BadgeChip badge={fired ? (fired.blocked ? "blocked" : "flagged") : "none"} reply />
+        <span class="fade-in"><BadgeChip badge={fired ? (fired.blocked ? "blocked" : "flagged") : "none"} reply /></span>
       {/if}
     </div>
     {#if r.state === "failed"}
@@ -349,9 +371,9 @@
     {:else}
       {#if at !== null && at < r.text.length}
         {@const [b, e] = wordAt(r.text, at)}
-        <p class="said">{r.text.slice(0, b)}<mark class="diff" title="first difference from the unedited reply">{r.text.slice(b, e)}</mark>{r.text.slice(e)}</p>
+        <div class="said"><Markdown text={r.text} starts={[0, b, e]}>{#snippet piece(i, t)}{#if i === 1}<mark class="diff" title="first difference from the unedited reply">{t}</mark>{:else}{t}{/if}{/snippet}</Markdown></div>
       {:else}
-        <p class="said">{r.text}</p>
+        <div class="said"><Markdown text={r.text} /></div>
       {/if}
       <p class="meta">
         {r.state === "streaming" ? "streaming" : r.preview ? "preview" : "full reply"} · <span class="mono">{r.tokens} tokens</span>{#if at !== null && title.startsWith("◆")}{" · first difference marked"}{/if}{#if r.edited}{" · behaviour "}<span class="mono" title="the behaviour's SHA-256, first 12 digits">{String(r.edited.behaviour_sha256 ?? "").slice(0, 12)}</span>{/if}
@@ -361,24 +383,6 @@
 {/snippet}
 
 <style>
-  .page {
-    max-width: 1328px;
-    margin: 0 auto;
-    padding: 24px 28px 40px;
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-  }
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-panel);
-    padding: 16px 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    min-width: 0;
-  }
   .bar {
     flex-direction: row;
     align-items: center;
@@ -386,7 +390,7 @@
   }
   .name {
     font: inherit;
-    font-size: 15px;
+    font-size: var(--t-read);
     font-weight: 600;
     background: transparent;
     border: 1px solid transparent;
@@ -398,80 +402,27 @@
   .name:hover,
   .name:focus {
     border-color: var(--line-strong);
+    outline: none;
   }
   .dot {
-    color: var(--flagged);
+    color: var(--blue);
   }
   .work {
     display: grid;
-    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
-    gap: 18px;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    gap: var(--gap);
+    align-items: start;
   }
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .grow {
-    flex: 1 0 auto;
-  }
-  /* A text field takes its own line when a row is too narrow to show a prompt beside its label. */
-  .text.grow {
-    flex: 1 1 18rem;
-    min-width: 0;
+  .monitors {
+    grid-column: 1 / -1;
   }
   .label {
     margin: 0;
   }
-  .meta {
-    font-size: 12px;
-    color: var(--ink-2);
-  }
-  .quiet {
-    margin: 0;
-    font-size: 12px;
-    color: var(--ink-2);
-    line-height: 1.5;
-  }
-  .problem {
-    margin: 0;
-    padding: 10px 14px;
-    border: 1px solid var(--blocked);
-    border-radius: var(--radius-control);
-    color: var(--ink);
-    font-size: 13px;
-  }
-  .build {
-    width: 100%;
-    height: 6px;
-    accent-color: var(--accent);
-  }
   .busy {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--teal);
-  }
-  .btn {
-    font: inherit;
-    font-size: 13px;
-    height: 32px;
-    padding: 0 12px;
-    border-radius: var(--radius-control);
-    border: 1px solid var(--line-strong);
-    background: transparent;
-    color: var(--ink);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .btn.primary {
-    background: var(--accent-fill);
-    border-color: var(--accent-fill);
-    color: var(--on-accent-fill);
-  }
-  .btn.small {
-    height: 28px;
-    font-size: 12px;
   }
   .list {
     list-style: none;
@@ -479,204 +430,117 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
   }
   .list li {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
-    padding: 6px 8px;
+    background: var(--bg);
+    padding-right: 4px;
+    transition: border-color var(--quick) var(--ease-out), background-color var(--quick) var(--ease-out);
   }
   .list li.sel {
     border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    background: var(--phthalo);
   }
   .list li.off .what {
-    color: var(--ink-2);
+    opacity: 0.55;
   }
   .pick {
-    all: unset;
+    flex: 1;
     display: flex;
-    gap: 8px;
     align-items: center;
-    flex: 1 1 150px;
+    gap: 10px;
     min-width: 0;
+    padding: 8px 10px;
+    background: none;
+    border: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
     cursor: pointer;
-    font-size: 13px;
+    border-radius: var(--radius-control);
   }
-  .pick:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-  .grip {
-    color: var(--ink-3);
-    font-size: 12px;
+  .num-badge {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    font-size: 11px;
+    color: var(--blue);
+    border: 1px solid color-mix(in srgb, var(--blue) 50%, transparent);
   }
   .what {
-    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    min-width: 0;
   }
   .what .name,
   .what .part {
     white-space: nowrap;
   }
   .what .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: var(--t-ui);
+  }
+  .what .meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 4px;
+    font-size: 11.5px;
   }
   .tools {
     display: flex;
     align-items: center;
     gap: 2px;
-    flex: none;
-    margin-left: auto;
-  }
-  .icon {
-    width: 28px;
-    height: 28px;
-    border: none;
-    background: transparent;
-    color: var(--ink-2);
-    border-radius: var(--radius-control);
-    cursor: pointer;
-    font: inherit;
-  }
-  .icon:hover:not(:disabled) {
-    color: var(--ink);
-    background: var(--raised);
-  }
-  .icon:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
-  .switch {
-    display: inline-flex;
-    align-items: center;
-    padding: 0 4px;
-  }
-  .switch input {
-    accent-color: var(--accent);
-    width: 16px;
-    height: 16px;
-  }
-  .sr {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
   .adds {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
+  }
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
   }
   .inline {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    align-items: flex-start;
+    gap: 12px;
     flex-wrap: wrap;
   }
-  .seg {
-    display: inline-flex;
-    flex-wrap: wrap;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-control);
-    padding: 2px;
-    gap: 2px;
-    align-self: flex-start;
+  .val {
+    padding-top: 5px;
+    min-width: 4ch;
   }
-  .seg button {
-    font: inherit;
-    font-size: 13px;
-    min-height: 28px;
-    padding: 0 10px;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--ink-2);
-    cursor: pointer;
-  }
-  .seg button.on {
-    background: var(--phthalo);
-    color: var(--ink);
-  }
-  input[type="range"] {
-    accent-color: var(--accent);
-    width: 100%;
-  }
-  .slider {
-    position: relative;
-    flex: 1 1 240px;
-    min-width: 180px;
-    display: flex;
-    align-items: center;
-  }
-  .zone {
-    position: absolute;
-    top: calc(50% - 3px);
-    height: 6px;
-    background: color-mix(in srgb, var(--flagged) 45%, transparent);
-    pointer-events: none;
-  }
-  .zone.edge {
-    background: color-mix(in srgb, var(--flagged) 18%, transparent);
-  }
-  .default {
-    position: absolute;
-    top: -6px;
-    width: 2px;
-    height: 8px;
-    background: var(--ink);
-    transform: translateX(-1px);
-    pointer-events: none;
-  }
-  .num,
-  .text,
-  .define input,
-  .define textarea {
-    font: inherit;
-    font-size: 13px;
-    background: var(--bg);
-    color: var(--ink);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-control);
-    padding: 5px 8px;
-  }
-  .num {
-    width: 84px;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-  .text {
-    min-width: 0;
+  .zone-key {
+    display: inline-block;
+    width: 18px;
+    height: 10px;
+    vertical-align: -1px;
+    background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--flagged) 55%, transparent) 0 2px, transparent 2px 6px);
+    border: 1px solid color-mix(in srgb, var(--flagged) 45%, transparent);
   }
   .define {
-    display: grid;
-    gap: 10px;
-    font-size: 12px;
-    color: var(--ink-2);
-  }
-  .define label {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-  }
-  .define .btn {
-    justify-self: start;
+    gap: 10px;
+    padding: 14px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-control);
   }
   .neurons {
-    font-size: 12px;
+    word-spacing: 1px;
   }
   .tokens {
     display: flex;
@@ -685,28 +549,36 @@
     align-items: center;
   }
   .side {
-    width: 56px;
-    font-size: 11px;
+    font-size: var(--t-label);
     color: var(--ink-2);
+    width: 52px;
   }
   .tok {
     font-size: 12px;
     padding: 1px 4px;
     border-radius: 3px;
     background: var(--raised);
-    color: var(--ink-2);
   }
   .tok.span {
-    color: var(--ink);
-    background: color-mix(in srgb, var(--accent) 24%, transparent);
-    outline: 1px solid var(--accent);
+    background: color-mix(in srgb, var(--blue) 22%, transparent);
+    box-shadow: inset 0 -2px 0 var(--blue);
   }
   .mon {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mon p {
     margin: 0;
-    font-size: 13px;
   }
   .uncal {
     color: var(--blue);
+  }
+  .prompt-row {
+    align-items: flex-end;
+  }
+  .own {
+    min-width: 240px;
   }
   .compare {
     display: grid;
@@ -714,45 +586,45 @@
     gap: 14px;
   }
   .side-card {
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    padding: 12px 14px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--bg);
     min-width: 0;
   }
+  .side-card.edited-side {
+    border-color: color-mix(in srgb, var(--blue) 40%, var(--line));
+  }
   .side-card.dim .said {
-    opacity: 0.6;
+    color: var(--ink-3);
   }
   .edited {
-    color: var(--teal);
+    color: var(--blue);
   }
   .said {
-    margin: 0;
-    font-size: 15px;
-    line-height: 1.6;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    transition: color var(--quick) var(--ease-out);
   }
   .diff {
-    background: color-mix(in srgb, var(--blue) 30%, transparent);
     color: inherit;
-    font-weight: 600;
-    border-radius: 3px;
-    padding: 1px 4px;
-    box-shadow: inset 0 -3px 0 var(--blue);
+    background: color-mix(in srgb, var(--blue) 22%, transparent);
+    box-shadow: inset 0 -2px 0 var(--blue);
+    border-radius: 2px;
+  }
+  @media (min-width: 1440px) {
+    .work {
+      grid-template-columns: minmax(300px, 360px) minmax(0, 1fr) minmax(280px, 360px);
+    }
+    .monitors {
+      grid-column: auto;
+    }
   }
   @media (max-width: 900px) {
     .work,
     .compare {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 720px) {
-    .page {
-      padding: 16px 14px 88px;
-      gap: 14px;
     }
   }
 </style>

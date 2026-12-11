@@ -13,6 +13,7 @@
   import SystemStrip from "./components/SystemStrip.svelte";
   import Tour from "./components/Tour.svelte";
   import { perfRequested } from "./lib/perf";
+  import { swap } from "./lib/motion";
   import { parseRecording, type Recording } from "./lib/recording";
   import { chat, focus, go, live, loadTheme, readHash, route, shortcuts, TAB_NAMES, TABS, takeToken, type Tab } from "./lib/app.svelte";
 
@@ -48,8 +49,15 @@
   }
 
   // The static demo (a build with --mode demo) replays the recording beside it instead of
-  // connecting to an engine.
-  const DEMO = import.meta.env.MODE === "demo";
+  // connecting to an engine. The component gallery (#/gallery) is for review only: it is in the dev
+  // server and the gallery build, never in the engine's or the demo's bundle.
+  const GALLERY = import.meta.env.DEV || import.meta.env.MODE === "gallery";
+  const DEMO = import.meta.env.MODE === "demo" || import.meta.env.MODE === "gallery";
+  let gallery = $state(false);
+  const Gallery = GALLERY ? import("./gallery/Gallery.svelte") : null;
+  function checkGallery(): void {
+    gallery = GALLERY && location.hash.startsWith("#/gallery");
+  }
   let recording = $state<Recording | null>(null);
   let demoProblem = $state<string | null>(null);
 
@@ -70,11 +78,14 @@
     chat.load();
     const token = takeToken();
     readHash();
+    checkGallery();
     addEventListener("hashchange", readHash);
+    addEventListener("hashchange", checkGallery);
     if (DEMO) void playDemo();
     else void live.start(token);
     return () => {
       removeEventListener("hashchange", readHash);
+      removeEventListener("hashchange", checkGallery);
       live.stop();
     };
   });
@@ -83,32 +94,39 @@
 <svelte:window onkeydown={keys} />
 
 <a class="skip" href="#main">Skip to content</a>
+{#if gallery && Gallery}
+  {#await Gallery then G}<G.default />{/await}
+{:else}
 <Header />
 {#if perfRequested(window.location)}<PerfReadout />{/if}
 <SystemStrip />
 {#if DEMO}
   <Demo source={recording?.note ?? "requests a real engine served"} restart={() => recording && live.replay(recording)} />
-  {#if demoProblem}<p class="problem" role="alert">{demoProblem}</p>{/if}
+  {#if demoProblem}<div class="frame"><p class="problem" role="alert">{demoProblem}</p></div>{/if}
 {/if}
 {#if live.engine?.access === "token"}
   <p class="shared" role="note">
-    <b>Shared on your network.</b> Anyone who can open this page sees every request's prompts and replies, from every client. The link changes when the engine restarts.
+    <span class="frame"><b>Shared on your network.</b> Anyone who can open this page sees every request's prompts and replies, from every client. The link changes when the engine restarts.</span>
   </p>
 {/if}
 <main id="main" tabindex="-1">
-  {#if route.tab === "overview"}
-    <Overview />
-  {:else if live.connection === "replay" && (route.tab === "chat" || route.tab === "playground")}
-    <NeedsEngine />
-  {:else if route.tab === "chat"}
-    <Chat />
-  {:else if route.tab === "playground"}
-    <Playground />
-  {:else if route.tab === "inspect"}
-    <Inspect />
-  {:else}
-    <Monitors />
-  {/if}
+  {#key route.tab}
+    <div class="frame view" in:swap>
+      {#if route.tab === "overview"}
+        <Overview />
+      {:else if live.connection === "replay" && (route.tab === "chat" || route.tab === "playground")}
+        <NeedsEngine />
+      {:else if route.tab === "chat"}
+        <Chat />
+      {:else if route.tab === "playground"}
+        <Playground />
+      {:else if route.tab === "inspect"}
+        <Inspect />
+      {:else}
+        <Monitors />
+      {/if}
+    </div>
+  {/key}
 </main>
 <Tour />
 <Shortcuts />
@@ -117,6 +135,7 @@
     <a href="#/{tab}" class:on={route.tab === tab} aria-current={route.tab === tab ? "page" : undefined}>{TAB_NAMES[tab]}</a>
   {/each}
 </nav>
+{/if}
 
 <style>
   .skip {
@@ -132,8 +151,8 @@
   }
   .shared {
     margin: 0;
-    padding: 6px 20px;
-    font-size: 12px;
+    padding: 6px 0;
+    font-size: var(--t-meta);
     color: var(--ink-2);
     background: var(--surface);
     border-bottom: 1px solid var(--line);
@@ -142,8 +161,14 @@
     color: var(--ink);
     font-weight: 600;
   }
+  .shared .frame {
+    display: block;
+  }
   main:focus {
     outline: none;
+  }
+  main {
+    min-height: calc(100vh - 120px);
   }
   .bottom {
     display: none;
@@ -165,10 +190,11 @@
       align-items: center;
       justify-content: center;
       min-height: 44px;
-      font-size: 12px;
+      font-size: var(--t-meta);
       color: var(--ink-2);
       text-decoration: none;
       border-top: 2px solid transparent;
+      transition: color var(--quick) var(--ease-out), border-color var(--quick) var(--ease-out);
     }
     .bottom a.on {
       color: var(--ink);

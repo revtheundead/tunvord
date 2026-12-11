@@ -4,6 +4,7 @@
   // once a frame. Click a column to move the token cursor.
   import mako from "../theme/mako.json";
   import { eegCells, type Trace, valueAt } from "../lib/inspect";
+  import { easeOut, QUICK, reduced } from "../lib/motion";
 
   // compact: Overview's small version, which fits the width and is shorter.
   let {
@@ -12,7 +13,8 @@
     monitor,
     pick,
     compact = false,
-  }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void; compact?: boolean } = $props();
+    layer = null,
+  }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void; compact?: boolean; layer?: number | null } = $props();
 
   const LUT: string[] = Array.from({ length: 256 }, (_, i) => "#" + mako.hex.slice(i * 6, i * 6 + 6));
   const TIMELINE = $derived(compact ? 40 : 72);
@@ -52,17 +54,38 @@
     return g;
   }
 
+  // New columns arrive with a short draw-in: a wipe from the left edge of the new columns, quick,
+  // ease-out. Arrival only: a cell is drawn at its final colour or not at all, never blended.
+  let shownFor = "";
+  let shownCount = 0;
+  let arrival = { from: 0, start: 0 };
   let frame = 0;
   $effect(() => {
     // Read everything drawn, so the effect reruns when any of it changes.
-    const deps = [trace, cursor, col, row, cells, m, timeline, eeg];
+    const deps = [trace, cursor, col, row, cells, m, timeline, eeg, layer];
     void deps;
+    if (trace.id !== shownFor) {
+      shownFor = trace.id;
+      shownCount = count;
+      arrival = { from: count, start: 0 };
+    } else if (count > shownCount) {
+      arrival = { from: shownCount, start: reduced() || compact ? 0 : performance.now() };
+      shownCount = count;
+    }
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
   });
 
-  function draw(): void {
+  // How far the newest columns have been revealed, 0 to 1.
+  function revealed(now: number): number {
+    if (!arrival.start) return 1;
+    return easeOut(Math.min(1, (now - arrival.start) / QUICK));
+  }
+
+  function draw(now: number = performance.now()): void {
+    const shown = revealed(now);
+    const limit = arrival.from * col + (count - arrival.from) * col * shown;
     const w = col * count;
     const line = css("--line");
     const ink3 = css("--ink-3");
@@ -93,6 +116,10 @@
             g.stroke();
             g.setLineDash([]);
           }
+          g.save();
+          g.beginPath();
+          g.rect(0, 0, limit, TIMELINE);
+          g.clip();
           g.strokeStyle = css("--accent");
           g.lineWidth = 1.5;
           g.beginPath();
@@ -109,6 +136,7 @@
             started = true;
           }
           g.stroke();
+          g.restore();
           g.lineWidth = 1;
         }
         g.strokeStyle = line;
@@ -125,13 +153,14 @@
       if (g) {
         g.clearRect(0, 0, w, h);
         for (let p = 0; p < cells.length; p++) {
+          if (p * col >= limit) break;
           const r = cells[p] ?? [];
           for (let l = 0; l < trace.layers; l++) {
             const v = r[l];
             if (v === null || v === undefined) continue;
             g.fillStyle = LUT[Math.round(v * 255)] ?? LUT[0]!;
             // Layer 0 at the bottom, as in the model: input below, output above.
-            g.fillRect(p * col, (trace.layers - 1 - l) * row, col, row);
+            g.fillRect(p * col, (trace.layers - 1 - l) * row, Math.min(col, limit - p * col), row);
           }
         }
         g.strokeStyle = line;
@@ -139,6 +168,13 @@
         g.moveTo(prompt * col + 0.5, 0);
         g.lineTo(prompt * col + 0.5, h);
         g.stroke();
+        // A linked layer (a monitor's read site) is outlined across the whole request.
+        if (layer !== null && layer >= 0 && layer < trace.layers) {
+          g.strokeStyle = focusColour;
+          g.lineWidth = 1.5;
+          g.strokeRect(0.75, (trace.layers - 1 - layer) * row + 0.75, w - 1.5, row - 1.5);
+          g.lineWidth = 1;
+        }
       }
     }
 
@@ -151,6 +187,7 @@
       g.strokeRect(cursor * col + 1, 1, col - 2, c.height / (window.devicePixelRatio || 1) - 2);
       g.lineWidth = 1;
     }
+    if (shown < 1) frame = requestAnimationFrame(draw);
   }
 
   function clicked(e: MouseEvent): void {
@@ -171,7 +208,7 @@
 <div class="axis">
   <div class="gutter" aria-hidden="true">
     <span style:height="{TIMELINE}px">{m ? m.name : "no monitor"}</span>
-    <span class="layers" style:height="{trace.layers * row}px"><b>L{trace.layers - 1}</b><b>L0</b></span>
+    <span class="layers" style:height="{trace.layers * row}px"><b>L{trace.layers - 1}</b>{#if layer !== null && !compact}<b class="read" style:top="{(trace.layers - 1 - layer) * row + row / 2 - 7}px">L{layer} ▸</b>{/if}<b>L0</b></span>
   </div>
   <!-- The strip scrolls when the request is longer than the screen, so it takes focus for the keyboard (axe scrollable-region-focusable). -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -206,8 +243,17 @@
     flex-direction: column;
     justify-content: space-between;
   }
+  .layers {
+    position: relative;
+  }
   .layers b {
     font-weight: 400;
+  }
+  .layers .read {
+    position: absolute;
+    right: 0;
+    color: var(--focus);
+    font-weight: 500;
   }
   .strip {
     overflow-x: auto;

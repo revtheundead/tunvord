@@ -11,7 +11,9 @@
     "check:contrast": "node checks/contrast.mjs",
     "check:size": "node checks/size.mjs",
     "build:demo": "vite build --mode demo --base ./ --outDir dist-demo && node scripts/demo-copy.mjs",
-    "record": "node scripts/record.mjs"
+    "record": "node scripts/record.mjs",
+    "build:gallery": "vite build --mode gallery --base ./ --outDir dist-gallery && node scripts/demo-copy.mjs dist-gallery",
+    "check:axe": "node checks/axe.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.3",

@@ -24,5 +24,8 @@ export function themeCss(tokens: Tokens): string {
     `@media (prefers-color-scheme: light) {\n${block(":root:not([data-theme=dark])", tokens.light)}\n:root:not([data-theme=dark]) { color-scheme: light; }\n}`,
     block(":root[data-theme=light]", tokens.light),
     `:root[data-theme=light] { color-scheme: light; }`,
+    // A part of the page in one theme regardless of the root's: the component gallery shows both.
+    block("[data-theme-scope=dark]", tokens.dark),
+    block("[data-theme-scope=light]", tokens.light),
   ].join("\n");
 }

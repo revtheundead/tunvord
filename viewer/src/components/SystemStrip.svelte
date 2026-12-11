@@ -17,6 +17,7 @@
 </script>
 
 <section class="strip" class:open aria-label="Engine statistics">
+  <div class="frame inner">
   <button class="toggle" aria-expanded={open} onclick={() => (open = !open)}>
     <span class="st"><span>decode</span>{@render tokRate(s?.decode_tokens_per_s)}</span>
     <span class="st phone-only"><span>temp</span>{@render tempValue()}</span>
@@ -33,6 +34,7 @@
     <span class="st rest phone-only engine"><span>model</span><span class="v mono">{engine.model}{engine.file_type ? ` · ${engine.file_type}` : ""}</span></span>
     <span class="st rest phone-only engine"><span>CPU path</span><span class="v mono">{engine.isa.toUpperCase()} · {engine.threads} threads</span></span>
   {/if}
+  </div>
 </section>
 
 {#snippet tokRate(v: number | undefined)}
@@ -48,15 +50,17 @@
 
 <style>
   .strip {
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .inner {
     display: flex;
     font-variant-numeric: tabular-nums;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 22px;
-    padding: 7px 20px;
-    font-size: 12px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
+    gap: 6px 24px;
+    padding-block: 7px;
+    font-size: var(--t-meta);
   }
   .toggle {
     all: unset;

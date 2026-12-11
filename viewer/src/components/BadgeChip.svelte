@@ -34,12 +34,13 @@
     height: 22px;
     padding: 0 8px;
     border-radius: var(--radius-chip);
-    font-size: 12px;
+    font-size: var(--t-meta);
     font-weight: 500;
     border: 1px solid;
     white-space: nowrap;
   }
   .none {
+    background: var(--surface);
     color: var(--ink-2);
     border-color: var(--line-strong);
   }
@@ -51,17 +52,17 @@
   .flagged {
     color: var(--flagged);
     border-color: color-mix(in srgb, var(--flagged) 45%, transparent);
-    background: color-mix(in srgb, var(--flagged) 8%, transparent);
+    background: color-mix(in srgb, var(--flagged) 8%, var(--surface));
   }
   .blocked {
     color: var(--blocked);
     border-color: color-mix(in srgb, var(--blocked) 45%, transparent);
-    background: color-mix(in srgb, var(--blocked) 8%, transparent);
+    background: color-mix(in srgb, var(--blocked) 8%, var(--surface));
   }
   .escalated {
     color: var(--escalated);
     border-color: color-mix(in srgb, var(--escalated) 45%, transparent);
-    background: color-mix(in srgb, var(--escalated) 8%, transparent);
+    background: color-mix(in srgb, var(--escalated) 8%, var(--surface));
   }
   .detail {
     font-family: var(--font-mono);

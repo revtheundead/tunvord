@@ -158,6 +158,10 @@ jobs:
         run: npx playwright-core install --with-deps chromium-headless-shell
       - name: Contrast (axe in Chromium, both themes)
         run: npm run check:contrast
+      - name: Accessibility (axe on the component gallery and every tab, both themes)
+        run: |
+          npm run build:gallery
+          npm run check:axe
       - name: EEG colour map in simulated colour-vision deficiencies
         working-directory: .
         run: |
