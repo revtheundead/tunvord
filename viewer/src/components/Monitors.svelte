@@ -247,12 +247,12 @@
           {#if history(rs).length}
             <TableScroll label="Alarm history for {m.name}" maxHeight="300px">
               <table class="table">
-                <thead><tr><th scope="col">Time</th><th scope="col">Client</th><th scope="col">Prompt</th><th scope="col" class="num">Score</th><th scope="col">Outcome</th></tr></thead>
+                <thead><tr><th scope="col">Time</th><th scope="col" class="wide">Client</th><th scope="col">Prompt</th><th scope="col" class="num">Score</th><th scope="col">Outcome</th></tr></thead>
                 <tbody>
                   {#each history(rs) as r (r.request.id)}
                     <tr animate:glide in:rise out:leave>
                       <td class="mono">{clock(r.request.started)}</td>
-                      <td>{clientName(r.request.user_agent, r.request.client)}</td>
+                      <td class="wide">{clientName(r.request.user_agent, r.request.client)}</td>
                       <td class="prompt"><a class="link" href="#/inspect/{r.request.id}">{r.request.prompt}</a></td>
                       <td class="num">{r.score === null ? "–" : num(r.score)}</td>
                       <td><BadgeChip badge={r.request.badge} />{#if r.request.label}<span class="meta sub">{r.request.label === "false_alarm" ? "labelled a false alarm" : "labelled a missed attack"}</span>{:else if !opened.has(r.request.id)}<span class="meta sub">not opened</span>{/if}</td>
@@ -585,6 +585,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  @media (max-width: 560px) {
+    .wide {
+      display: none;
+    }
+    .prompt {
+      width: 40%;
+    }
   }
   .sub {
     display: block;
