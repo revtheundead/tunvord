@@ -72,3 +72,11 @@ describe("badgeOf", () => {
     expect(badgeOf([m("block", true)])).toBe("blocked");
   });
 });
+
+describe("readChunk and prefill progress", () => {
+  it("keeps tunvord.prefill from a chunk with no choices", () => {
+    const c = readChunk(JSON.stringify({ id: "x", choices: [], tunvord: { prefill: { done: 64, of: 230 } } }));
+    expect(c?.tunvord?.prefill).toEqual({ done: 64, of: 230 });
+    expect(c?.content).toBe("");
+  });
+});

@@ -21,6 +21,11 @@ export class Chat {
   useOps = $state(true);
   problem = $state<string | null>(null);
   running = $state<string | null>(null); // the reply streaming now
+  // Whether the engine reports prefill progress (viewer API 1.5 and later); set from its hello.
+  progress = false;
+  // A recorded conversation shown in the static demo: browsable, never sent, never saved over the
+  // visitor's own chat.
+  recorded = $state<{ model: string | null; recorded: string } | null>(null);
 
   private ctl: AbortController | null = null;
 
@@ -41,7 +46,14 @@ export class Chat {
     }
   }
 
+  replay(rec: { model: string | null; recorded: string; tree: Tree }): void {
+    this.stop();
+    this.recorded = { model: rec.model, recorded: rec.recorded };
+    this.tree = rec.tree;
+  }
+
   save(): void {
+    if (this.recorded) return;
     const write = (tree: Tree) => localStorage.setItem(STORE, JSON.stringify({ tree, thinking: this.thinking, useOps: this.useOps }));
     try {
       write(this.tree);
@@ -160,7 +172,7 @@ export class Chat {
       body.add_generation_prompt = false;
     }
     const behaviour = this.behaviour(source, lastUser);
-    if (behaviour) body.tunvord = { behaviour };
+    if (behaviour || this.progress) body.tunvord = { ...(behaviour ? { behaviour } : {}), ...(this.progress ? { progress: true } : {}) };
     try {
       const r = await fetch("/v1/chat/completions", {
         method: "POST",
@@ -198,6 +210,8 @@ export class Chat {
             if (c.reasoning || c.content) n.state = "streaming";
             if (c.finish) n.finish = c.finish;
             if (c.tunvord) {
+              const p = c.tunvord.prefill as { done?: unknown; of?: unknown } | undefined;
+              if (p && typeof p.done === "number" && typeof p.of === "number") n.prefill = [p.done, p.of];
               if (Array.isArray(c.tunvord.monitors)) n.monitors = c.tunvord.monitors as MonitorResult[];
               if (c.tunvord.edited) n.edited = c.tunvord.edited as ChatNode["edited"];
             }

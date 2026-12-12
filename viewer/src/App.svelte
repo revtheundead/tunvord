@@ -10,6 +10,8 @@
   import Overview from "./components/Overview.svelte";
   import PerfReadout from "./components/PerfReadout.svelte";
   import Playground from "./components/Playground.svelte";
+  import RecordedPlayground from "./components/RecordedPlayground.svelte";
+  import { parseChatRecording, parsePlaygroundRecording, type PlaygroundRecording } from "./lib/recorded";
   import Shortcuts from "./components/Shortcuts.svelte";
   import SystemStrip from "./components/SystemStrip.svelte";
   import Tour from "./components/Tour.svelte";
@@ -62,6 +64,24 @@
   let recording = $state<Recording | null>(null);
   let demoProblem = $state<string | null>(null);
 
+  // The demo's recorded Chat and Playground, if the build has them. Each is optional: without it,
+  // the tab says it needs an engine.
+  let recordedPlayground = $state<PlaygroundRecording | null>(null);
+  async function loadRecorded(): Promise<void> {
+    const get = async (name: string) => {
+      try {
+        const r = await fetch(`./${name}`);
+        return r.ok ? ((await r.json()) as unknown) : null;
+      } catch {
+        return null;
+      }
+    };
+    const [c, p] = await Promise.all([get("chat.json"), get("playground.json")]);
+    const conversation = parseChatRecording(c);
+    if (conversation) chat.replay(conversation);
+    recordedPlayground = parsePlaygroundRecording(p);
+  }
+
   async function playDemo(): Promise<void> {
     try {
       const r = await fetch("./session.json");
@@ -74,15 +94,24 @@
     }
   }
 
+  // Chat asks for prefill progress only from an engine that reports it (viewer API 1.5 on).
+  $effect(() => {
+    const [major, minor] = live.schema.split(".").map(Number);
+    chat.progress = major === 1 && (minor ?? 0) >= 5;
+  });
+
   onMount(() => {
     loadTheme();
-    chat.load();
+    if (!DEMO) chat.load();
     const token = takeToken();
     readHash();
     checkGallery();
     addEventListener("hashchange", readHash);
     addEventListener("hashchange", checkGallery);
-    if (DEMO) void playDemo();
+    if (DEMO) {
+      void playDemo();
+      void loadRecorded();
+    }
     else void live.start(token);
     return () => {
       removeEventListener("hashchange", readHash);
@@ -116,7 +145,9 @@
     <div class="frame view" in:swap>
       {#if route.tab === "overview"}
         <Overview />
-      {:else if live.connection === "replay" && (route.tab === "chat" || route.tab === "playground")}
+      {:else if live.connection === "replay" && route.tab === "playground" && recordedPlayground}
+        <RecordedPlayground rec={recordedPlayground} />
+      {:else if live.connection === "replay" && ((route.tab === "chat" && !chat.recorded) || route.tab === "playground")}
         <NeedsEngine />
       {:else if route.tab === "chat"}
         <Chat />

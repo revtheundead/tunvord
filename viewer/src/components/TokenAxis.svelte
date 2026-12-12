@@ -4,7 +4,7 @@
   // once a frame. Click a column to move the token cursor.
   import mako from "../theme/mako.json";
   import { eegCells, type Trace, valueAt } from "../lib/inspect";
-  import { easeOut, QUICK, reduced } from "../lib/motion";
+  import { easeOut, QUICK, reduced, SLOW, STANDARD } from "../lib/motion";
 
   // compact: Overview's small version, which fits the width and is shorter.
   let {
@@ -14,7 +14,8 @@
     pick,
     compact = false,
     layer = null,
-  }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void; compact?: boolean; layer?: number | null } = $props();
+    glow = false,
+  }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void; compact?: boolean; layer?: number | null; glow?: boolean } = $props();
 
   const LUT: string[] = Array.from({ length: 256 }, (_, i) => "#" + mako.hex.slice(i * 6, i * 6 + 6));
   const TIMELINE = $derived(compact ? 40 : 72);
@@ -32,8 +33,17 @@
 
   $effect(() => {
     if (!strip) return;
+    let refit = 0;
     const ro = new ResizeObserver(([e]) => {
-      if (e) width = Math.floor(e.contentRect.width);
+      if (!e) return;
+      const w = Math.floor(e.contentRect.width);
+      // A large change (a resize or a phone turning) redraws every column: a quick crossfade
+      // instead of a jump. Small changes just redraw.
+      if (Math.abs(w - width) > 40 && width !== 600 && !reduced() && performance.now() - refit > 300) {
+        refit = performance.now();
+        strip?.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: QUICK, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+      }
+      width = w;
     });
     ro.observe(strip);
     return () => ro.disconnect();
@@ -75,7 +85,7 @@
     cancelAnimationFrame(frame);
     clearTimeout(ambient);
     // The compact view is ambient (tier 3): at most four draws a second.
-    const wait = compact ? lastDraw + 250 - performance.now() : 0;
+    const wait = compact && !glowing(performance.now()) ? lastDraw + 250 - performance.now() : 0;
     if (wait > 0) ambient = setTimeout(() => (frame = requestAnimationFrame(draw)), wait);
     else frame = requestAnimationFrame(draw);
     return () => {
@@ -85,6 +95,24 @@
   });
   let ambient: ReturnType<typeof setTimeout> | undefined;
   let lastDraw = 0;
+
+  // Tier 1: an alarm that just arrived plays one slow glow on its cause window, after the banner
+  // has slid in (standard), as it does on the banner and the badge. Reduced motion: none.
+  let glowStart = 0;
+  let glowFor = "";
+  $effect(() => {
+    if (glow && trace.id !== glowFor && !reduced()) {
+      glowFor = trace.id;
+      glowStart = performance.now() + STANDARD;
+    }
+  });
+  function glowAlpha(now: number): number {
+    if (!glowStart) return 0;
+    const t = (now - glowStart) / SLOW;
+    if (t < 0 || t >= 1) return 0;
+    return t < 0.35 ? t / 0.35 : (1 - t) / 0.65;
+  }
+  const glowing = (now: number) => glowStart > 0 && now < glowStart + SLOW;
 
   // How far the newest columns have been revealed, 0 to 1.
   function revealed(now: number): number {
@@ -116,6 +144,17 @@
           g.fillStyle = flagged;
           g.globalAlpha = 0.18;
           g.fillRect(m.cause[0] * col, 0, (m.cause[1] - m.cause[0]) * col, TIMELINE);
+          const a = glowAlpha(now);
+          if (a > 0) {
+            g.globalAlpha = a;
+            g.strokeStyle = flagged;
+            g.lineWidth = 2;
+            g.shadowColor = flagged;
+            g.shadowBlur = 12;
+            g.strokeRect(m.cause[0] * col + 1, 1, (m.cause[1] - m.cause[0]) * col - 2, TIMELINE - 2);
+            g.shadowBlur = 0;
+            g.lineWidth = 1;
+          }
           g.globalAlpha = 1;
           if (m.threshold !== null) {
             g.strokeStyle = ink3;
@@ -197,7 +236,7 @@
       g.strokeRect(cursor * col + 1, 1, col - 2, c.height / (window.devicePixelRatio || 1) - 2);
       g.lineWidth = 1;
     }
-    if (shown < 1) frame = requestAnimationFrame(draw);
+    if (shown < 1 || glowing(now)) frame = requestAnimationFrame(draw);
   }
 
   function clicked(e: MouseEvent): void {

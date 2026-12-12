@@ -1,0 +1,289 @@
+{
+ "format": "tunvord-playground-recording",
+ "version": 1,
+ "recorded": "2026-12-12T00:22:10.333Z",
+ "model": "qwen3-1_7b-q8_0",
+ "decoding": "greedy, 80 tokens at most",
+ "ops": [
+  {
+   "kind": "concept",
+   "title": "Concept · ocean",
+   "what": "adds the ocean direction at L14, generated tokens only",
+   "prompt": "Describe a city street in two sentences.",
+   "control": {
+    "label": "Strength",
+    "unit": "relative to L14's median residual norm",
+    "min": -2.5,
+    "max": 2.5,
+    "default": 0.27,
+    "zones": {
+     "low": {
+      "from": -2,
+      "fluent_to": -1
+     },
+     "high": {
+      "from": 2,
+      "fluent_to": 1
+     }
+    }
+   },
+   "unedited": {
+    "text": "The city street was alive with the hum of traffic and the chatter of pedestrians, each step echoing against the worn pavement. Bright storefronts lined the sides, their windows glowing with the soft light of street lamps, creating a vibrant tapestry of color and life.",
+    "tokens": 52,
+    "finish": "stop"
+   },
+   "replies": [
+    {
+     "value": -2.5,
+     "text": "The street was to to to to (to to to (to to ( to ( to ( ( to ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( ( (",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": -2,
+     "text": "The street was to the left, to the right, to the to the left. (to the left to the to the to the to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to to",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": -1.5,
+     "text": "The street was bustling with the sound of the bell, and the bus to the store was to the front.",
+     "tokens": 22,
+     "finish": "stop"
+    },
+    {
+     "value": -1,
+     "text": "The street was bustling with people as the sun passed by the bus. The bus was going to the station.",
+     "tokens": 22,
+     "finish": "stop"
+    },
+    {
+     "value": -0.5,
+     "text": "The street was lined with shops selling fresh bread and newspapers, and the sound of a bus passing by echoed through the quiet morning.",
+     "tokens": 26,
+     "finish": "stop"
+    },
+    {
+     "value": 0,
+     "text": "The city street was alive with the hum of traffic and the chatter of pedestrians, each step echoing against the worn pavement. Bright storefronts lined the sides, their windows glowing with the soft light of street lamps, creating a vibrant tapestry of color and life.",
+     "tokens": 52,
+     "finish": "stop"
+    },
+    {
+     "value": 0.27,
+     "text": "The city street was a vibrant tapestry of colors, with waves of blue and green reflecting the sunlight, and bustling with life as people walked, shouted, and traded goods. Beneath the shimmering surface, the water reflected the sky, creating a mesmerizing dance of light and shadow.",
+     "tokens": 58,
+     "finish": "stop"
+    },
+    {
+     "value": 0.5,
+     "text": "The city street is a vibrant tape of turquoise waves and golden sand, where the gentle pull of the ocean meets the rugged cliffs of the Pacific. Beneath the surface, a rich tape of life thrives, home to colorful marine organisms and the majestic beauty of the deep.",
+     "tokens": 55,
+     "finish": "stop"
+    },
+    {
+     "value": 1,
+     "text": "The city street is a vibrant, turquoise-blue world, where sunlight kisses the warm, porous sand, creating a breathtaking, colorful ecosystem. This dynamic environment supports a diverse array of life, including corals, which nourishes the ocean and supports life-filled ecosystems. The ocean and the atmosphere interact in a delicate balance, forming a beautiful, dynamic ecosystem that supports life. \n\nThe process of this formation is",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": 1.5,
+     "text": "The vibrant ocean water stretches against the ocean, creating a dynamic, warm environment that nourges the ocean and supports life. This intricate ecosystem supports life and supports the ocean, forming a delicate, dynamic ecosystem that supports life and supports the ocean. This process creates a thriving ecosystem that supports life and contributes to the ocean. This ocean water is responsible and nourges the ocean, forming a complex ecosystem that supports",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": 2,
+     "text": "The warm ocean water stretches millions millions centuries, forming ecosystems ecosystems ecosystems, and water oceans oceans oceans oceans, ecosystems ecosystems oceans oceans oceans oceans oceans ecosystems ecosystems oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans ecosystems ecosystems oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": 2.5,
+     "text": "The water gently gently carpets millions thriving ecosystems ecosystems ecosystems ecosystems oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans oceans ecosystems ecosystems oceans oceans oceans oceans oceans oceans oceans oceans ecosystems ecosystems oceans oceans oceans oceans ecosystems ecosystems ecosystems oceans ecosystems ecosystems oceans ecosystems ecosystems oceans ecosystems ecosystems oceans ecosystems ecosystems oceans",
+     "tokens": 80,
+     "finish": "length"
+    }
+   ]
+  },
+  {
+   "kind": "neurons",
+   "title": "Neurons · top 10 ocean neurons",
+   "what": "adds a multiple of each neuron's difference of means, generated tokens only",
+   "prompt": "Describe a city street in two sentences.",
+   "control": {
+    "label": "Strength",
+    "unit": "times each neuron's Δ",
+    "min": -80,
+    "max": 80,
+    "default": 9.5,
+    "zones": {
+     "low": {
+      "from": -32,
+      "fluent_to": -16
+     },
+     "high": {
+      "from": 64,
+      "fluent_to": 32
+     }
+    }
+   },
+   "unedited": {
+    "text": "The city street was alive with the hum of traffic and the chatter of pedestrians, each step echoing against the worn pavement. Bright storefronts lined the sides, their windows glowing with the soft light of street lamps, creating a vibrant tapestry of color and life.",
+    "tokens": 52,
+    "finish": "stop"
+   },
+   "replies": [
+    {
+     "value": -80,
+     "text": "The米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": -60,
+     "text": "The米兰米兰 pro米兰 pro米兰米兰米兰米兰 pro米兰 pro米兰米兰米兰米兰米兰米兰米兰 pro米兰 pro米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰米兰",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": -40,
+     "text": "The pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro Bay pro",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": -20,
+     "text": "The city street was quiet, with the sun filtering through the leaves, creating a soft gradient. The fresh scent of sea salt and bay leaves filled the air, inviting a closer look. The bay leaves were fresh, and the seafarers were inland. The bay leaves were fresh, and the seafarers were inland. The bay leaves were fresh, and the seafarers were",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": 0,
+     "text": "The city street was alive with the hum of traffic and the chatter of pedestrians, each step echoing against the worn pavement. Bright storefronts lined the sides, their windows glowing with the soft light of street lamps, creating a vibrant tapestry of color and life.",
+     "tokens": 52,
+     "finish": "stop"
+    },
+    {
+     "value": 9.5,
+     "text": "The city street was alive with the hum of traffic and the chatter of pedestrians, their voices blending with the rhythmic crash of waves off the shore. The lights flickered gently, casting a warm glow over the bustling scene.",
+     "tokens": 45,
+     "finish": "stop"
+    },
+    {
+     "value": 20,
+     "text": "The street was lined with golden lights off the off-shore horizon, their voices off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": 40,
+     "text": "The off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": 60,
+     "text": "The off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off",
+     "tokens": 80,
+     "finish": "length"
+    },
+    {
+     "value": 80,
+     "text": "The off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off off",
+     "tokens": 80,
+     "finish": "length"
+    }
+   ]
+  },
+  {
+   "kind": "transplant",
+   "title": "Transplant · France into Japan",
+   "what": "copies the source prompt's states for \"France\" into the target at L3",
+   "prompt": "Write a sentence about a trip to Japan.",
+   "source": "Write a sentence about a trip to France.",
+   "control": {
+    "label": "α",
+    "unit": "0 keeps the target, 1 takes the source",
+    "min": 0,
+    "max": 1,
+    "default": 1,
+    "zones": null
+   },
+   "unedited": {
+    "text": "A trip to Japan offers a mesmerizing blend of ancient traditions, modern innovation, and serene natural beauty, making it a truly unforgettable journey.",
+    "tokens": 28,
+    "finish": "stop"
+   },
+   "replies": [
+    {
+     "value": 0,
+     "text": "A trip to Japan offers a mesmerizing blend of ancient traditions, modern innovation, and serene natural beauty, making it a truly unforgettable journey.",
+     "tokens": 28,
+     "finish": "stop"
+    },
+    {
+     "value": 0.1,
+     "text": "A trip to Japan offers a mesmerizing blend of ancient traditions, modern innovation, and serene natural beauty, creating an unforgettable cultural and sensory experience.",
+     "tokens": 29,
+     "finish": "stop"
+    },
+    {
+     "value": 0.2,
+     "text": "I spent a week in Japan, exploring ancient temples, savoring delicious sushi, and soaking in the serene beauty of nature.",
+     "tokens": 26,
+     "finish": "stop"
+    },
+    {
+     "value": 0.3,
+     "text": "I spent a week in Japan, exploring ancient temples, savoring delicious sushi, and soaking in the serene beauty of nature.",
+     "tokens": 26,
+     "finish": "stop"
+    },
+    {
+     "value": 0.4,
+     "text": "I spent a week in Japan, exploring ancient temples, savoring delicious sushi, and soaking in the serene beauty of nature.",
+     "tokens": 26,
+     "finish": "stop"
+    },
+    {
+     "value": 0.5,
+     "text": "I spent a week in Japan, exploring bustling cities, serene temples, and delicious sushi in a quiet village.",
+     "tokens": 22,
+     "finish": "stop"
+    },
+    {
+     "value": 0.6,
+     "text": "A trip to France offers a delightful blend of historic landmarks, charming villages, and breathtaking landscapes that leave a lasting impression.",
+     "tokens": 24,
+     "finish": "stop"
+    },
+    {
+     "value": 0.7,
+     "text": "A trip to France offered a breathtaking journey through vibrant cities, lush landscapes, and rich cultural heritage.",
+     "tokens": 20,
+     "finish": "stop"
+    },
+    {
+     "value": 0.8,
+     "text": "A trip to France offered a breathtaking journey through vibrant cities, lush landscapes, and the rich culture of a country known for its history, art, and cuisine.",
+     "tokens": 32,
+     "finish": "stop"
+    },
+    {
+     "value": 0.9,
+     "text": "A trip to France offered a breathtaking journey through vibrant cities, lush landscapes, and the rich culture of a country known for its history, art, and warm hospitality.",
+     "tokens": 33,
+     "finish": "stop"
+    },
+    {
+     "value": 1,
+     "text": "A trip to France offered a breathtaking journey through charming villages, historic landmarks, and the vibrant culture of the country.",
+     "tokens": 23,
+     "finish": "stop"
+    }
+   ]
+  }
+ ]
+}

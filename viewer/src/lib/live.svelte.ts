@@ -30,9 +30,11 @@ export class Live {
   history = $state<SystemSample[]>([]);
   clients = $state<Clients>({ viewers: [], api: [] });
   problem = $state("");
+  // The viewer API version the engine speaks, from its hello: "1.5" and so on.
+  schema = $state("");
   // The newest alarm that arrived while watching: a request whose badge turned from none to an
   // alarm in a live event. Requests already alarmed when the viewer connected don't count.
-  alarm = $state<{ id: string; seq: number } | null>(null);
+  alarm = $state<{ id: string; seq: number; at: number } | null>(null);
   #alarms = 0;
 
   // Replaying a recording: how far it has got, and whether it has ended.
@@ -113,6 +115,7 @@ export class Live {
       this.problem = `This viewer reads API version ${SCHEMA_MAJOR}.x; the engine speaks ${h.schema}. Use the viewer the engine serves.`;
       return;
     }
+    this.schema = h.schema;
     this.engine = h.engine;
     this.monitors = h.monitors;
     this.requests = h.requests;
@@ -138,7 +141,7 @@ export class Live {
     }
     const i = this.requests.findIndex((x) => x.id === e.request.id);
     const was = i >= 0 ? (this.requests[i]?.badge ?? "none") : "none";
-    if (was === "none" && e.request.badge !== "none") this.alarm = { id: e.request.id, seq: ++this.#alarms };
+    if (was === "none" && e.request.badge !== "none") this.alarm = { id: e.request.id, seq: ++this.#alarms, at: performance.now() };
     if (i >= 0) {
       this.requests[i] = e.request;
     } else {
@@ -188,6 +191,11 @@ export class Live {
 }
 
 // Alarms the user has opened, kept in this browser.
+// Whether an alarm on this request arrived in the last few seconds: what the tier 1 glow plays for.
+export function freshAlarm(alarm: { id: string; at: number } | null, id: string | undefined): boolean {
+  return !!alarm && alarm.id === id && performance.now() - alarm.at < 4000;
+}
+
 export class Opened {
   ids = $state<string[]>([]);
   constructor() {

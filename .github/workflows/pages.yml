@@ -1,4 +1,5 @@
-# The static demo on GitHub Pages: the viewer replaying viewer/demo/session.json, with no engine.
+# The static demo on GitHub Pages: the viewer replaying viewer/demo/session.json, with the recorded
+# Chat and Playground (viewer/demo/chat.json, playground.json), and no engine.
 # Run by hand only. The repository's Pages source must be set to "GitHub Actions".
 name: Pages demo
 

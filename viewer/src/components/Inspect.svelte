@@ -2,6 +2,7 @@
   // Inspect: every request, from every client. The requests list, then the request: its
   // transcript, the alarm timeline and EEG on one token axis, the selected token, and, when a
   // monitor fired, why. One token cursor is shared by the transcript and both canvases.
+  import { freshAlarm } from "../lib/live.svelte";
   import { untrack } from "svelte";
   import BadgeChip from "./BadgeChip.svelte";
   import Blinded from "./Blinded.svelte";
@@ -222,7 +223,7 @@
             <Segmented label="Monitor on the timeline" size="sm" value={String(monitor)} options={trace.monitors.map((m, i) => ({ value: String(i), label: m.name }))} onchange={(v) => (monitor = Number(v))} />
           {/if}
           <p class="label">Timeline · {trace.monitors[monitor]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · update norm per layer and token</p>
-          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} pick={(p) => (cursor = p)} />
+          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} glow={freshAlarm(live.alarm, trace.id)} pick={(p) => (cursor = p)} />
           <p class="quiet">
             Click a column, or use <span class="mono">←</span> <span class="mono">→</span>. The EEG shows how much each layer changed the residual stream on each token, against that layer's median here (mako: dark is a quarter of it, light four times). Layer 0 is blank: its input, the embedding, isn't read.
             <button class="link" onclick={() => (table = !table)}>{table ? "Hide the table" : "Show as table"}</button>

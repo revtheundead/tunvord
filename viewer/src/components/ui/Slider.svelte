@@ -46,6 +46,11 @@
   const over = $derived(value > max ? "right" : value < min ? "left" : null);
   const at = $derived(pct(value));
   const from = $derived(pct(Math.max(min, Math.min(max, origin))));
+  // A default near an end would collide with that end's number: its label sits at the end
+  // instead, and the number (which the label repeats) is left out.
+  const defaultEdge = $derived(
+    defaultValue === undefined ? null : pct(defaultValue) <= 12 ? "start" : pct(defaultValue) >= 88 ? "end" : null,
+  );
   const decimals = $derived(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)));
 
   function snap(v: number): number {
@@ -127,11 +132,11 @@
   </div>
   {#if showEnds || defaultValue !== undefined}
     <div class="ends" aria-hidden="true">
-      {#if showEnds}<span class="mono">{format(min)}</span>{/if}
+      {#if showEnds}<span class="mono" class:gone={defaultEdge === "start"}>{format(min)}</span>{/if}
       {#if defaultValue !== undefined && defaultValue >= min && defaultValue <= max}
-        <span class="dlabel" style:left="{pct(defaultValue)}%">{defaultLabel} <span class="mono">{format(defaultValue)}</span></span>
+        <span class="dlabel" class:at-start={defaultEdge === "start"} class:at-end={defaultEdge === "end"} style:left={defaultEdge ? undefined : `${pct(defaultValue)}%`}>{defaultLabel} <span class="mono">{format(defaultValue)}</span></span>
       {/if}
-      {#if showEnds}<span class="mono">{format(max)}</span>{/if}
+      {#if showEnds}<span class="mono" class:gone={defaultEdge === "end"}>{format(max)}</span>{/if}
     </div>
   {/if}
 </div>
@@ -244,6 +249,17 @@
     transform: translateX(-50%);
     white-space: nowrap;
     color: var(--ink-2);
+  }
+  .dlabel.at-start {
+    left: 0;
+    transform: none;
+  }
+  .dlabel.at-end {
+    right: 0;
+    transform: none;
+  }
+  .gone {
+    visibility: hidden;
   }
   .disabled {
     opacity: 0.45;

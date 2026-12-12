@@ -23,6 +23,8 @@ export interface ChatNode {
   branchAt?: number; // the piece where this reply left the one it forked from
   requestId?: string;
   state?: "waiting" | "streaming" | "done" | "stopped" | "failed";
+  // Prefill progress while waiting for the first token: prompt tokens run, of how many.
+  prefill?: [number, number];
   error?: string;
   finish?: string | null;
   monitors?: MonitorResult[];

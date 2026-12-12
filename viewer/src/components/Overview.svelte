@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { freshAlarm } from "../lib/live.svelte";
   import Swap from "./ui/Swap.svelte";
   import { chat, focus, go, live, opened, playground, TOUR_EMAIL, tour } from "../lib/app.svelte";
   import { bytes, clientName, clock, duration, latency, MISSING, rate, splitCause } from "../lib/format";
@@ -205,7 +206,7 @@
         {/key}
         {#if mini && mini.id === latest.id && mini.tokens.length > 1}
           <p class="label">Timeline · {mini.monitors[0]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · how much each layer changed on each token</p>
-          <TokenAxis trace={mini} cursor={null} monitor={0} pick={() => open(latest)} compact />
+          <TokenAxis trace={mini} cursor={null} monitor={0} glow={freshAlarm(live.alarm, mini.id)} pick={() => open(latest)} compact />
         {/if}
         <div class="row">
           {#if latest.badge !== "none"}<Button variant="primary" onclick={() => open(latest)}>Why did it fire?</Button>{/if}

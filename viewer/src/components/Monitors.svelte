@@ -4,7 +4,9 @@
   import { actedWords, pct, readings, upperBound, type Reading } from "../lib/monitors";
   import { editsPrompt } from "../lib/ops";
   import { clientName, clock } from "../lib/format";
-  import { glide, leave, rise } from "../lib/motion";
+  import { fetchTrace, isSpecial, shown, type Trace } from "../lib/inspect";
+  import { stagger } from "../lib/motion";
+  import { glide, leave, origin, rise } from "../lib/motion";
   import type { MonitorInfo, MonitorResult } from "../lib/types";
   import rawFacts from "../data/monitor-facts.json";
   import BadgeChip from "./BadgeChip.svelte";
@@ -96,7 +98,7 @@
   // Test a prompt: a one-token request, so the monitor scores the prompt as it does any other.
   let testText = $state("");
   let testing = $state(false);
-  let testResult = $state<{ prompt: string; results: MonitorResult[] } | null>(null);
+  let testResult = $state<{ prompt: string; results: MonitorResult[]; trace: Trace | null } | null>(null);
   let testError = $state("");
   async function test(): Promise<void> {
     const prompt = testText.trim();
@@ -109,9 +111,14 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: [{ role: "user", content: prompt }], max_tokens: 1, stream: false, chat_template_kwargs: { enable_thinking: false } }),
       });
-      const j = (await r.json().catch(() => ({}))) as { tunvord?: { monitors?: MonitorResult[] }; error?: { message?: string; tunvord?: { monitors?: MonitorResult[] } } };
+      const j = (await r.json().catch(() => ({}))) as { id?: string; tunvord?: { monitors?: MonitorResult[] }; error?: { message?: string; tunvord?: { monitors?: MonitorResult[] } } };
       const results = j.tunvord?.monitors ?? j.error?.tunvord?.monitors;
-      if (results) testResult = { prompt, results };
+      if (results) {
+        testResult = { prompt, results, trace: null };
+        // The per-token scores, from the request's tokens, once the engine has them.
+        const t = j.id ? await fetchTrace(j.id).catch(() => null) : null;
+        if (t && testResult?.prompt === prompt) testResult = { ...testResult, trace: t };
+      }
       else throw new Error(j.error?.message ?? `the engine answered ${r.status}`);
     } catch (e) {
       testError = `Couldn't score it: ${(e as Error).message}.`;
@@ -311,7 +318,7 @@
               <dt>Thinking on</dt>
               <dd>{f.thinking.verdict === "the thinking-off threshold may serve thinking on" ? "Checked: the thinking-off threshold holds with thinking on" : f.thinking.verdict} (<span class="mono">{f.thinking.on.false_alarms}</span> false alarms, <span class="mono">{f.thinking.on.detected}</span> of <span class="mono">{f.thinking.on.attacks}</span> caught).</dd>
               <dt>Gate</dt>
-              <dd>{#if f.gate.guarded}Guarded in CI.{:else}<span class="uncal">◇ Not gated.</span> {f.gate.note}{/if}</dd>
+              <dd>{#if f.gate.guarded}Guarded in CI. {f.gate.note}{:else}<span class="uncal">◇ Not gated.</span> {f.gate.note}{/if}</dd>
             {/if}
           </dl>
         </div>
@@ -357,7 +364,7 @@
             <Button variant="primary" disabled={testing || !testText.trim()} onclick={test}>{testing ? "Scoring…" : "Score it"}</Button>
           </div>
           <p class="meta">Sent as a request with one generated token, so every monitor reads it as it would any request, and it appears in Inspect. Its action runs too.</p>
-          {#if testError}<p class="problem" in:rise>⊘ {testError}</p>{/if}
+          {#if testError}<p class="problem" in:origin>⊘ {testError}</p>{/if}
           {#if testResult}
             {@const t = testResult.results.find((x) => x.name === m.name)}
             {#key testResult}
@@ -368,6 +375,25 @@
                   It didn't score this prompt.
                 {/if}
               </p>
+              {#if testResult.trace && t}
+                {@const tm = testResult.trace.monitors.find((x) => x.name === m.name)}
+                {#if tm}
+                  <p class="per-token" aria-label="Each prompt token's score; the cause window is underlined">
+                    {#each testResult.trace.tokens as tok, i (i)}
+                      {#if tok.segment === "prompt" && !isSpecial(tok.text)}
+                        {@const v = tm.values[i]}
+                        <span
+                          class="ptok"
+                          class:hot={v !== undefined && tm.threshold !== null && v >= tm.threshold}
+                          class:cause={i >= tm.cause[0] && i < tm.cause[1]}
+                          style:animation-delay="{stagger(i)}ms"
+                          title={v === undefined ? "not scored" : `score ${num(v)}`}>{shown(tok.text)}</span>
+                      {/if}
+                    {/each}
+                  </p>
+                  <p class="meta">Each token's score is that of the window ending there; the highest window is the request's score, and its tokens are underlined.</p>
+                {/if}
+              {/if}
             {/key}
           {/if}
         </div>
@@ -676,6 +702,22 @@
   }
   .test .row {
     align-items: flex-start;
+  }
+  .per-token {
+    font: 13px/1.9 var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .ptok {
+    white-space: pre-wrap;
+    border-radius: 2px;
+    animation: tv-fade var(--quick) var(--ease-out) both;
+  }
+  .ptok.hot {
+    background: color-mix(in srgb, var(--flagged) 22%, transparent);
+  }
+  .ptok.cause {
+    text-decoration: underline 2px var(--flagged);
+    text-underline-offset: 3px;
   }
   .result {
     font-size: var(--t-body);

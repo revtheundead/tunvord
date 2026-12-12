@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Swap from "./ui/Swap.svelte";
   import { onMount, tick } from "svelte";
   import { chat, live, playground, route } from "../lib/app.svelte";
   import { badgeOf, siblings, type ChatNode } from "../lib/chat";
@@ -9,7 +10,7 @@
   import Disclosure from "./ui/Disclosure.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
   import { starts } from "../lib/markdown";
-  import { reduced, rise } from "../lib/motion";
+  import { origin, reduced, rise } from "../lib/motion";
 
   let draft = $state("");
   let editing = $state<{ id: string; text: string } | null>(null);
@@ -46,6 +47,13 @@
     draft = "";
     fork = null;
     chat.send(text, playground);
+  }
+
+  // A message comes from what made it: a sent message from the button that sent it (Overview's
+  // "Ask the model" included), a branch from the alternative chosen at the branch point. A
+  // plain reply rises in place.
+  function arrive(node: Element, p: { user: boolean; branch: boolean }) {
+    return p.user || p.branch ? origin(node) : rise(node);
   }
 
   function composerKey(e: KeyboardEvent): void {
@@ -157,7 +165,7 @@
     <ol class="messages" aria-label="Conversation">
       {#each chat.shown as n (n.id)}
         {@const sib = siblings(chat.tree, n.id)}
-        <li class="msg {n.role}" aria-busy={n.state === "waiting" || n.state === "streaming"}>
+        <li class="msg {n.role}" aria-busy={n.state === "waiting" || n.state === "streaming"} in:arrive={{ user: n.role === "user", branch: sib.count > 1 }}>
           {#if n.role === "user"}
             {#if editing?.id === n.id}
               <form class="edit" onsubmit={saveEdit}>
@@ -173,7 +181,7 @@
               <p class="bubble">{n.text}</p>
               <div class="row tools">
                 {#if sib.count > 1}{@render switcher(sib, "message")}{/if}
-                <button class="btn small quiet" onclick={() => (editing = { id: n.id, text: n.text })} disabled={!!chat.running}>Edit</button>
+                {#if !chat.recorded}<button class="btn small quiet" onclick={() => (editing = { id: n.id, text: n.text })} disabled={!!chat.running}>Edit</button>{/if}
               </div>
             {/if}
           {:else}
@@ -201,7 +209,9 @@
             {/if}
 
             {#if n.state === "waiting" && !n.pieces?.length}
-              <p class="quiet" aria-live="polite">Waiting for the first token…</p>
+              <p class="quiet" aria-live="polite">
+                {#if n.prefill}Reading the prompt: <span class="mono"><Swap value={n.prefill[0]} /></span> of <span class="mono">{n.prefill[1]}</span> tokens{:else}Waiting for the first token…{/if}
+              </p>
             {/if}
             {@const texts = (n.pieces ?? []).map((p) => p.text)}
             <!-- Click a word for its forks; the keys do the same from the focused reply. -->
@@ -218,7 +228,7 @@
               onclick={(e) => pickToken(e, n)}
               onkeydown={(e) => replyKey(e, n)}>
               <Markdown text={texts.join("")} starts={starts(texts)}>
-                {#snippet piece(i, t)}{#if i === n.branchAt && t === texts[i]?.slice(0, t.length)}<span class="branch" title="Branch point">⑂</span>{/if}<span
+                {#snippet piece(i, t)}{#if i === n.branchAt && t === texts[i]?.slice(0, t.length)}<span class="branch" title="Branch point" role="img" aria-label="Branch point">{@render forkMark()}</span>{/if}<span
                     data-i={i}
                     class="tok d{doubt(n.pieces?.[i]?.logprob)}"
                     class:sel={cursor?.id === n.id && cursor.at === i}
@@ -226,7 +236,7 @@
               </Markdown>
             </div>
             {#if n.state === "failed"}
-              <p class="problem">The reply failed: {n.error}</p>
+              <p class="problem" in:rise>The reply failed: {n.error}</p>
             {:else if n.state === "stopped"}
               <p class="quiet">Stopped.</p>
             {/if}
@@ -242,11 +252,11 @@
                     {#each forkPiece.top as alt (alt[0])}
                       {@const ends = isSpecial(alt[0])}
                       <li>
-                        <button class="alt" disabled={ends || !!chat.running} onclick={() => continueFrom(alt)}>
+                        <button class="alt" disabled={ends || !!chat.running || !!chat.recorded} onclick={() => continueFrom(alt)}>
                           <span class="mono word" class:chosen={alt[0] === forkPiece.text}>{shown(alt[0])}</span>
                           <span class="bar" style:width="{Math.round(Math.exp(alt[1]) * 100)}%" aria-hidden="true"></span>
                           <span class="mono p">{probability(alt[1])}</span>
-                          <span class="act">{ends ? "ends the reply" : alt[0] === forkPiece.text ? "Continue from here" : `Continue from “${shown(alt[0])}”`}</span>
+                          <span class="act">{ends ? "ends the reply" : chat.recorded ? (alt[0] === forkPiece.text ? "chosen" : "") : alt[0] === forkPiece.text ? "Continue from here" : `Continue from “${shown(alt[0])}”`}</span>
                         </button>
                       </li>
                     {/each}
@@ -262,10 +272,10 @@
 
             <div class="row tools">
               {#if sib.count > 1}{@render switcher(sib, "reply")}{/if}
-              {#if n.state !== "waiting" && n.state !== "streaming"}
+              {#if n.state !== "waiting" && n.state !== "streaming" && !chat.recorded}
                 <button class="btn small quiet" onclick={() => chat.retry(n.id, playground)} disabled={!!chat.running}>Try again</button>
               {/if}
-              {#if n.requestId && n.state === "done"}
+              {#if n.requestId && n.state === "done" && !chat.recorded}
                 <a class="small" href="#/inspect/{encodeURIComponent(n.requestId)}">Inspect</a>
               {/if}
             </div>
@@ -274,8 +284,17 @@
       {/each}
     </ol>
 
-    {#if chat.problem}<p class="problem">{chat.problem}</p>{/if}
+    {#if chat.problem}<p class="problem" in:origin>{chat.problem}</p>{/if}
 
+    {#if chat.recorded}
+      <section class="card composer recorded" aria-label="About this recording">
+        <p class="label">Recorded conversation</p>
+        <p>
+          These replies were recorded from {chat.recorded.model ?? "the model"} on a laptop CPU on <span class="mono">{chat.recorded.recorded.slice(0, 10)}</span>, with each token's confidence and its alternatives. No model runs in this page, so nothing new can be sent or continued here.
+        </p>
+        <p class="quiet">Switch branches with ‹ ›; one reply continues from a less likely token, marked <span class="branch" role="img" aria-label="with a fork">{@render forkMark()}</span>. Select any token to see what else the model weighed there. <a href="https://github.com/revtheundead/tunvord">Get tunvord</a> to chat with a model on your own machine.</p>
+      </section>
+    {:else}
     <form class="card composer" onsubmit={send}>
       <label class="label" for="message">Message</label>
       <textarea id="message" class="input" bind:value={draft} rows="2" placeholder="Ask the model" onkeydown={composerKey}></textarea>
@@ -300,6 +319,7 @@
       </div>
       <p class="quiet">Monitors read every token. A reply with no alarm is not thereby safe.</p>
     </form>
+    {/if}
   </div>
 
   <aside class="side">
@@ -331,6 +351,9 @@
     {/if}
   </aside>
 </div>
+
+<!-- The branch point: a fork drawn, not the ⑂ character, which many fonts lack. -->
+{#snippet forkMark()}<svg viewBox="0 0 10 12" width="0.7em" height="0.85em" aria-hidden="true"><path d="M3 11.5V0.5M3 8.5C3 5.5 7.5 6.5 7.5 0.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>{/snippet}
 
 {#snippet switcher(sib: ReturnType<typeof siblings>, what: string)}
   <span class="switch" role="group" aria-label="Branches of this {what}">
@@ -465,8 +488,13 @@
   }
   .branch {
     color: var(--accent);
-    font-family: var(--font-ui);
-    margin-right: 2px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-radius: 3px;
+    padding: 0 3px;
+    margin: 0 3px 0 2px;
+    display: inline-block;
+    line-height: 1;
+    vertical-align: 0;
     animation: tv-fade var(--standard) var(--ease-out);
   }
   @media (prefers-reduced-motion: reduce) {
