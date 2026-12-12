@@ -6,7 +6,10 @@
 #include <charconv>
 #include <cmath>
 #include <fstream>
+#include <limits>
+#include <optional>
 #include <sstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -158,12 +161,21 @@ SystemSources find_sources(const SystemRoots& roots) {
     SystemSources s;
     s.process = read_process(roots).cpu_seconds.has_value();
     std::error_code ec;
+    // The zone read_thermal reports: the hottest CPU zone, the lowest-named on a tie. Directory
+    // order isn't fixed, so the first one found isn't a choice.
+    std::optional<std::pair<long, std::string>> best;  // (millidegrees, zone directory name)
     for (fs::directory_iterator it(roots.sys / "class/thermal", ec), end; !ec && it != end;
          it.increment(ec)) {
-        if (auto type = slurp(it->path() / "type");
-            type && cpu_zone(*type) && fs::exists(it->path() / "temp")) {
+        auto type = slurp(it->path() / "type");
+        auto temp = slurp(it->path() / "temp");
+        if (!type || !temp || !cpu_zone(*type)) {
+            continue;
+        }
+        const long milli = number<long>(*temp).value_or(std::numeric_limits<long>::min());
+        const auto dir = it->path().filename().string();
+        if (!best || milli > best->first || (milli == best->first && dir < best->second)) {
+            best = {milli, dir};
             s.thermal_zone = type->substr(0, type->find('\n'));
-            break;
         }
     }
     s.throttle_count = read_thermal(roots).throttle_events.has_value();
