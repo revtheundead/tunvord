@@ -658,6 +658,7 @@ void Server::Impl::chat(const httplib::Request& req, httplib::Response& res) {
     request.max_tokens = parsed->common.max_tokens.value_or(0);
     request.stop = parsed->common.stop;
     request.top_logprobs = parsed->common.top_logprobs;
+    request.report_prefill = parsed->common.progress && parsed->common.stream;
     request.split_thinking = true;
     request.enable_thinking = parsed->enable_thinking;
     request.thinking_budget = parsed->thinking_budget;
@@ -695,6 +696,7 @@ void Server::Impl::completion(const httplib::Request& req, httplib::Response& re
     request.max_tokens = parsed->common.max_tokens.value_or(0);
     request.stop = parsed->common.stop;
     request.top_logprobs = parsed->common.top_logprobs;
+    request.report_prefill = parsed->common.progress && parsed->common.stream;
     Json content = Json::array({{{"role", "user"}, {"content", parsed->prompt_text}}});
     generate(req, res, start, Api::completion, std::move(request), parsed->common, std::move(content));
 }
@@ -900,6 +902,9 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
                                                                      st->text_offset, tok);
                     chunk["tunvord"] = tunvord_object(*st->about, st->verdict);
                     return write(sink, sse(chunk));
+                }
+                if (const auto* prefilled = std::get_if<runtime::Prefilled>(&*event)) {
+                    return write(sink, sse(prefill_chunk(about, *prefilled, api == Api::chat)));
                 }
                 if (auto* delta = std::get_if<runtime::Delta>(&*event)) {
                     if (st->verdict.blocked) {

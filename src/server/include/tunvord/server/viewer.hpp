@@ -43,7 +43,7 @@ class Server;
 
 namespace tunvord::server {
 
-inline constexpr const char* kViewerSchema = "1.4";
+inline constexpr const char* kViewerSchema = "1.5";
 
 // What a viewer needs to know about the engine, sent in `hello` and /v1/viewer/state.
 struct EngineInfo {

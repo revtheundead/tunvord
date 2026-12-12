@@ -86,6 +86,17 @@ TEST(ChatRequest, BadValuesNameTheirField) {
     EXPECT_FALSE(parse_chat(chat_body({{"temperature", 3}}), false));  // outside 0 to 2
 }
 
+TEST(ChatRequest, ProgressIsAnOptInFlag) {
+    auto asked = parse_chat(chat_body({{"stream", true}, {"tunvord", {{"progress", true}}}}), false);
+    ASSERT_TRUE(asked);
+    EXPECT_TRUE(asked->common.progress);
+    auto plain = parse_chat(chat_body({{"stream", true}}), false);
+    ASSERT_TRUE(plain);
+    EXPECT_FALSE(plain->common.progress);
+    EXPECT_EQ(rejected({{"tunvord", {{"progress", "yes"}}}}), "tunvord.progress");
+    EXPECT_EQ(rejected({{"tunvord", {{"progres", true}}}}), "tunvord.progres");
+}
+
 TEST(ChatRequest, MessagesAreCheckedAndNormalised) {
     EXPECT_EQ(rejected({{"messages", Json::array()}}), "messages");
     EXPECT_EQ(rejected({{"messages", {{{"role", "wizard"}, {"content", "x"}}}}}), "messages[0].role");

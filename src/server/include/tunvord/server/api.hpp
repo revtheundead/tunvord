@@ -56,6 +56,7 @@ struct Common {
     std::size_t top_logprobs = 0;
     std::vector<std::string> ignored;  // for x-tunvord-ignored
     Json behaviour;                    // tunvord.behaviour: a manifest or a sha256, or null
+    bool progress = false;             // tunvord.progress: stream prefill progress before the reply
 };
 
 struct ChatRequest {
@@ -109,6 +110,9 @@ struct ResponseInfo {
                               bool logprobs, const tokenizer::Tokenizer& tokenizer);
 [[nodiscard]] Json chat_final_chunk(const ResponseInfo& info, const runtime::Finish& finish);
 [[nodiscard]] Json chat_usage_chunk(const ResponseInfo& info, const runtime::Usage& usage);
+// A chunk with no choices that says how much of the prompt has run: {"tunvord": {"prefill":
+// {"done", "of"}}}. Sent only to a stream that asked with tunvord.progress.
+[[nodiscard]] Json prefill_chunk(const ResponseInfo& info, const runtime::Prefilled& prefilled, bool chat);
 
 // Completions: the same, in the legacy shape.
 [[nodiscard]] Json completion_response(const ResponseInfo& info, const Reply& reply,

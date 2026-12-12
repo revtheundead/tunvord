@@ -431,6 +431,9 @@ void Engine::step(Running& r) {
         }
         r.prefilled += n;
         prompt_tokens_total_.fetch_add(n, std::memory_order_relaxed);
+        if (r.request.report_prefill) {
+            r.job->push(Prefilled{r.prefilled, prompt.size()});
+        }
         if (r.prefilled == prompt.size()) {
             for (const auto& scorer : r.scorers) {
                 if (auto reading = monitor::read(*scorer, options_.model_sha256, r.request.enable_thinking)) {

@@ -815,6 +815,45 @@ TEST(Server, BehaviourMarksTheReplyEdited) {
     s.wait_for_idle_cache();
 }
 
+// A stream that asks for progress gets chunks with no choices and tunvord.prefill counting up to
+// the prompt's length, before the first reply token; one that doesn't ask gets none.
+TEST(Server, PrefillProgressOnlyWhenAsked) {
+    Running s;
+    auto c = s.client();
+    auto asked = post(c, "/v1/chat/completions",
+                      chat("the quick brown fox jumps over the lazy dog",
+                           {{"max_tokens", 2}, {"stream", true}, {"tunvord", {{"progress", true}}}}));
+    ASSERT_TRUE(asked);
+    const auto ev = events(asked->body);
+    std::size_t last = 0;
+    std::size_t of = 0;
+    bool reply = false;
+    for (const auto& e : ev) {
+        if (!e.is_object()) {
+            continue;  // [DONE]
+        }
+        if (e.contains("tunvord") && e["tunvord"].contains("prefill")) {
+            EXPECT_FALSE(reply) << "progress comes before the reply";
+            EXPECT_TRUE(e["choices"].empty());
+            const std::size_t done = e["tunvord"]["prefill"]["done"];
+            EXPECT_GT(done, last);
+            last = done;
+            of = e["tunvord"]["prefill"]["of"];
+        } else if (!e["choices"].empty() && e["choices"][0]["delta"].contains("content")) {
+            reply = true;
+        }
+    }
+    EXPECT_GT(of, 0U);
+    EXPECT_EQ(last, of);
+    auto plain =
+        post(c, "/v1/chat/completions", chat("the quick brown fox", {{"max_tokens", 2}, {"stream", true}}));
+    ASSERT_TRUE(plain);
+    for (const auto& e : events(plain->body)) {
+        EXPECT_FALSE(e.is_object() && e.contains("tunvord") && e["tunvord"].contains("prefill"));
+    }
+    s.wait_for_idle_cache();
+}
+
 TEST(Server, BehaviourRefusedWithReasons) {
     Running s;
     auto c = s.client();

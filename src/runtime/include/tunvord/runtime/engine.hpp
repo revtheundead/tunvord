@@ -82,7 +82,13 @@ struct PromptRead {
     std::vector<monitor::Reading> readings;
 };
 
-using Event = std::variant<Delta, Finish, PromptRead>;
+// How much of the prompt has run: sent after each prefill step, the last with done == of, before
+// any Delta. Only for a request that sets report_prefill.
+struct Prefilled {
+    std::size_t done = 0;
+    std::size_t of = 0;
+};
+using Event = std::variant<Delta, Finish, PromptRead, Prefilled>;
 
 struct Request {
     std::vector<std::int32_t> prompt;
@@ -99,6 +105,9 @@ struct Request {
     std::optional<bool> enable_thinking;
     // Run the prompt, then finish with `stop` and generate nothing: for scoring and capture.
     bool prompt_only = false;
+    // Send a Prefilled event after each prefill step, so a client can show progress before the
+    // first token.
+    bool report_prefill = false;
     // With prompt_only: run only the first `layers` layers, enough for what reads the hidden
     // states (0: all). The engine's prompt monitors must read below it.
     std::size_t layers = 0;

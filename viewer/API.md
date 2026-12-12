@@ -4,7 +4,7 @@ What the engine is doing, for the web viewer and for any other client: a script,
 
 `tunvord serve` starts it on a second listener, `127.0.0.1:8081` by default, next to the OpenAI-compatible API on 8080. The same listener serves the viewer's page at `/`.
 
-Schema version **1.4**. Every response and the stream's `hello` event carry `"schema": "1.4"`. Minor versions only add optional fields and endpoints; 1.1 added `engine.access`, 1.2 added a request's `edited`, 1.3 added request tokens, labels and each monitor's `scorer_sha256`, 1.4 each monitor's probe and calibration. A client should refuse a newer major version with a clear message.
+Schema version **1.5**. Every response and the stream's `hello` event carry `"schema": "1.5"`. Minor versions only add optional fields and endpoints; 1.1 added `engine.access`, 1.2 added a request's `edited`, 1.3 added request tokens, labels and each monitor's `scorer_sha256`, 1.4 each monitor's probe and calibration, 1.5 `tunvord.progress` on streamed requests. A client should refuse a newer major version with a clear message.
 
 ## Access
 
@@ -97,6 +97,8 @@ Errors are JSON, `{"error": {"message": "..."}}`, with status 400, 401, 404 or 4
 The same listener serves the OpenAI-compatible `POST /v1/chat/completions` and these endpoints, behind the same token, so the viewer's Playground can run edited requests. Each also answers on the API port.
 
 A **behaviour** is a list of ops that edit the model's activations while it runs. A request runs one by adding `"tunvord": {"behaviour": ...}` to its body: the behaviour itself (a manifest, below), or `"sha256:<hex>"` naming a file uploaded here. An edited request says so: its reply's `tunvord.edited` (and the first chunk's, when streamed), the `x-tunvord-behaviour` header, and the viewer stream's `edited`. When a behaviour edits the prompt, monitors still read it but say their thresholds aren't calibrated for it (`under_intervention`).
+
+A streamed request can also ask for prefill progress with `"tunvord": {"progress": true}`. Before the first reply token it then gets chunks with an empty `choices` list and `"tunvord": {"prefill": {"done": 64, "of": 230}}`, one per prefill step, the last with `done` equal to `of`. A request that doesn't ask gets none.
 
 | Op | Site | Does |
 |---|---|---|

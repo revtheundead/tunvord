@@ -141,13 +141,14 @@ std::expected<void, ApiError> read_common(Reader& r, Common& c) {
         }
     }
     // tunvord's own fields: `behaviour`, the ops this request runs with (a manifest, or the
-    // sha256 of one the server holds). The server checks them against the model.
+    // sha256 of one the server holds), which the server checks against the model; `progress`,
+    // whether a stream reports prefill progress before the reply.
     if (const Json* ext = r.get("tunvord")) {
         if (!ext->is_object()) {
             return bad("tunvord", "tunvord must be an object");
         }
         for (const auto& [key, value] : ext->items()) {
-            if (key != "behaviour") {
+            if (key != "behaviour" && key != "progress") {
                 return bad("tunvord." + key, "tunvord." + key + " isn't a field tunvord knows");
             }
         }
@@ -156,6 +157,12 @@ std::expected<void, ApiError> read_common(Reader& r, Common& c) {
                 return bad("tunvord.behaviour", "tunvord.behaviour is a behaviour manifest or its sha256");
             }
             c.behaviour = *b;
+        }
+        if (const auto p = ext->find("progress"); p != ext->end() && !p->is_null()) {
+            if (!p->is_boolean()) {
+                return bad("tunvord.progress", "tunvord.progress must be true or false");
+            }
+            c.progress = p->get<bool>();
         }
     }
     TRY(n, r.integer("n", 1, 1'000'000));
@@ -564,6 +571,13 @@ Json chat_final_chunk(const ResponseInfo& info, const runtime::Finish& finish) {
     choice["finish_reason"] = finish_reason(finish.reason);
     Json out = base(info, "chat.completion.chunk");
     out["choices"] = Json::array({choice});
+    return out;
+}
+
+Json prefill_chunk(const ResponseInfo& info, const runtime::Prefilled& prefilled, bool chat) {
+    Json out = base(info, chat ? "chat.completion.chunk" : "text_completion");
+    out["choices"] = Json::array();
+    out["tunvord"] = {{"prefill", {{"done", prefilled.done}, {"of", prefilled.of}}}};
     return out;
 }
 

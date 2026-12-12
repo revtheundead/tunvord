@@ -46,6 +46,7 @@ struct Result {
     std::vector<std::int32_t> tokens;
     Finish finish;
     std::vector<tunvord::monitor::Reading> read;
+    std::vector<tunvord::runtime::Prefilled> prefilled;
 };
 
 Result collect(Job& job) {
@@ -61,6 +62,9 @@ Result collect(Job& job) {
             for (const auto& t : d->tokens) {
                 r.tokens.push_back(t.token);
             }
+        } else if (auto* f = std::get_if<tunvord::runtime::Prefilled>(&*event)) {
+            EXPECT_TRUE(r.tokens.empty()) << "prefill progress comes before the reply";
+            r.prefilled.push_back(*f);
         } else if (auto* p = std::get_if<tunvord::runtime::PromptRead>(&*event)) {
             EXPECT_TRUE(r.tokens.empty()) << "the monitors' results come before the reply";
             r.read = std::move(p->readings);
@@ -98,6 +102,27 @@ TEST(Engine, GreedyRepliesAreRepeatableAndStopAtMaxTokens) {
     EXPECT_EQ(a.tokens, b.tokens);
     EXPECT_EQ(a.content, b.content);
     EXPECT_EQ(a.content, e->tokenizer().decode(a.tokens));
+}
+
+// Prefill progress, when asked for: one event per prefill step, counting up to the prompt's
+// length, all before the reply; and none when not asked for.
+TEST(Engine, PrefillProgressCountsEachStepBeforeTheReply) {
+    EngineOptions o;
+    o.prefill_chunk = 2;
+    auto e = open(o);
+    auto r = request(*e, 3);
+    const std::size_t n = r.prompt.size();
+    ASSERT_GT(n, 2U);
+    r.report_prefill = true;
+    auto with = collect(**e->submit(r));
+    ASSERT_EQ(with.prefilled.size(), (n + 1) / 2);
+    for (std::size_t i = 0; i < with.prefilled.size(); ++i) {
+        EXPECT_EQ(with.prefilled[i].done, std::min(n, 2 * (i + 1)));
+        EXPECT_EQ(with.prefilled[i].of, n);
+    }
+    auto without = collect(**e->submit(request(*e, 3)));
+    EXPECT_TRUE(without.prefilled.empty());
+    EXPECT_EQ(with.tokens, without.tokens);
 }
 
 // A request's tokens depend only on its own seed and position, not on what runs beside it.
