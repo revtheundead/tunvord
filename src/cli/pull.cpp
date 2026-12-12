@@ -4,6 +4,8 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <optional>
+#include <string>
 #include <system_error>
 
 #include "tunvord/server/sha256.hpp"
@@ -28,6 +30,36 @@ fs::path models_dir() {
 
 fs::path model_path(const fs::path& dir, const CatalogEntry& entry) {
     return dir / (std::string(entry.name) + ".gguf");
+}
+
+std::string damaged_message(const fs::path& file, const CatalogEntry& entry) {
+    return file.string() + " doesn't match " + std::string(entry.name) +
+           "'s pin: the file is damaged. Delete it and run tunvord pull " + std::string(entry.name) +
+           " again";
+}
+
+std::optional<std::string> quick_check(const fs::path& file, const CatalogEntry& entry) {
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    if (ec) {
+        return "can't read " + file.string();
+    }
+    if (size != entry.size) {
+        return file.string() + " is " + std::to_string(size) + " bytes; " + std::string(entry.name) +
+               "'s pin says " + std::to_string(entry.size) + ". Delete it and run tunvord pull " +
+               std::string(entry.name) + " again";
+    }
+    if (entry.sample_sha256.empty()) {
+        return std::nullopt;
+    }
+    auto digest = server::sample_sha256_file(file);
+    if (!digest) {
+        return digest.error().message;
+    }
+    if (*digest != entry.sample_sha256) {
+        return damaged_message(file, entry);
+    }
+    return std::nullopt;
 }
 
 std::expected<fs::path, PullError> pull(const CatalogEntry& entry, const PullOptions& options) {

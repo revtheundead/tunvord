@@ -81,6 +81,7 @@ struct Example {
 
 struct Options {
     fs::path model;
+    const CatalogEntry* pinned = nullptr;  // when --model named a pulled model
     runtime::EngineOptions engine;
     bool thinking = false;
     std::string engine_version;
@@ -88,7 +89,9 @@ struct Options {
     std::string output;
 };
 
-std::expected<fs::path, std::string> find_model_file(const std::string& arg, const fs::path& dir) {
+std::expected<fs::path, std::string> find_model_file(const std::string& arg, const fs::path& dir,
+                                                     const CatalogEntry*& pinned) {
+    pinned = nullptr;
     if (fs::exists(arg)) {
         return fs::path(arg);
     }
@@ -100,6 +103,7 @@ std::expected<fs::path, std::string> find_model_file(const std::string& arg, con
     if (!fs::exists(path)) {
         return std::unexpected(arg + " isn't downloaded yet: run tunvord pull " + arg);
     }
+    pinned = entry;
     return path;
 }
 
@@ -112,7 +116,7 @@ std::expected<Options, std::string> read_options(const Flags& flags) {
         }
     }
     auto model = find_model_file(flags.get("--model").value_or(""),
-                                 flags.get("--models-dir").value_or(models_dir().string()));
+                                 flags.get("--models-dir").value_or(models_dir().string()), o.pinned);
     if (!model) {
         return std::unexpected(model.error());
     }
@@ -289,6 +293,9 @@ int capture(const Flags& flags, Options o) {
     if (!digest) {
         return fail(digest.error().message);
     }
+    if (o.pinned != nullptr && *digest != o.pinned->sha256) {  // the full hash is here anyway
+        return fail(damaged_message(o.model, *o.pinned));
+    }
     auto engine = Engine::open(o.model.string(), o.engine);
     if (!engine) {
         return fail(engine.error().message);
@@ -375,6 +382,9 @@ int score(const Flags& flags, Options o) {
     if (!digest) {
         return fail(digest.error().message);
     }
+    if (o.pinned != nullptr && *digest != o.pinned->sha256) {  // the full hash is here anyway
+        return fail(damaged_message(o.model, *o.pinned));
+    }
     const std::string scorer = probe->sha256;
     const std::string base_model = probe->base_model;
     const std::size_t layer = probe->layer;
@@ -450,6 +460,12 @@ int offline_command(std::string_view command, std::span<const std::string_view> 
     auto options = read_options(*flags);
     if (!options) {
         return usage_error(options.error(), command);
+    }
+    // A damaged model gives wrong scores, not an error, so every load checks it (see quick_check).
+    if (options->pinned != nullptr) {
+        if (auto problem = quick_check(options->model, *options->pinned)) {
+            return fail(*problem);
+        }
     }
     return capturing ? capture(*flags, std::move(*options)) : score(*flags, std::move(*options));
 }

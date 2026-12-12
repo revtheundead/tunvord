@@ -75,7 +75,10 @@ Serves the model over an OpenAI-compatible HTTP API.
 
   --model FILE|NAME        the GGUF file to serve, or the name of a pulled model (required)
   --models-dir DIR         where pulled models are (default: see tunvord pull --help)
-  --verify                 check the model's SHA-256 against its pin before serving
+  --verify                 check the model's full SHA-256 against its pin before serving (seconds
+                           to a minute). Without it a pulled model's size and sampled blocks are
+                           checked (milliseconds), and with --monitors or --audit-dir the full hash
+                           the audit needs is checked too
   --sha256 HEX             the hash --verify expects, for a model given as a file
   --alias NAME             the model's id in the API (default: the file's general.name)
   --host ADDR              listen address (default 127.0.0.1)
@@ -456,6 +459,21 @@ int serve(std::span<const std::string_view> args) {
             return 1;
         }
         log.log(server::LogLevel::info, "verify.ok", {{"file", model_file}, {"ms", ms}});
+    } else if (pinned != nullptr) {
+        // Every load of a pinned model checks its size and sample digest: a few milliseconds,
+        // where the full hash (--verify) takes seconds on a laptop and longer on a Pi.
+        const auto start = std::chrono::steady_clock::now();
+        if (auto problem = quick_check(model_file, *pinned)) {
+            log.log(server::LogLevel::error, "model.check_failed",
+                    {{"file", model_file}, {"error", *problem}});
+            return 1;
+        }
+        log.log(server::LogLevel::info, "model.checked",
+                {{"file", model_file},
+                 {"check", pinned->sample_sha256.empty() ? "size" : "size and sample digest"},
+                 {"ms", std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - start)
+                            .count()}});
     }
 
     // SIGINT and SIGTERM are blocked in every thread and taken by one waiting thread, which runs
@@ -509,6 +527,12 @@ int serve(std::span<const std::string_view> args) {
         if (!model_sha || !engine_sha) {
             log.log(server::LogLevel::error, "hash_failed",
                     {{"error", (model_sha ? engine_sha : model_sha).error().message}});
+            return 1;
+        }
+        // The full hash is here anyway, so it is checked against the pin too.
+        if (pinned != nullptr && *model_sha != pinned->sha256) {
+            log.log(server::LogLevel::error, "model.check_failed",
+                    {{"file", model_file}, {"error", damaged_message(model_file, *pinned)}});
             return 1;
         }
         eo.model_sha256 = *model_sha;

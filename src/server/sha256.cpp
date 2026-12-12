@@ -2,9 +2,12 @@
 
 #include <psa/crypto.h>
 
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <mutex>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 namespace tunvord::server {
@@ -95,6 +98,49 @@ std::expected<std::string, HashError> sha256_file(const std::filesystem::path& p
     }
     if (in.bad()) {
         return std::unexpected(HashError{"read error in " + path.string()});
+    }
+    return hash.hex();
+}
+
+std::expected<std::string, HashError> sample_sha256_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    const std::uint64_t size = std::filesystem::file_size(path, ec);
+    if (ec) {
+        return std::unexpected(HashError{"can't read " + path.string()});
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return std::unexpected(HashError{"can't read " + path.string()});
+    }
+    Sha256 hash;
+    std::array<unsigned char, 8> le{};
+    for (std::size_t i = 0; i < le.size(); ++i) {
+        le[i] = static_cast<unsigned char>(size >> (8U * i));
+    }
+    hash.update(le.data(), le.size());
+    std::vector<char> buffer(kSampleChunk);
+    auto read_at = [&](std::uint64_t offset, std::size_t n) -> bool {
+        in.seekg(static_cast<std::streamoff>(offset));
+        in.read(buffer.data(), static_cast<std::streamsize>(n));
+        if (static_cast<std::size_t>(in.gcount()) != n) {
+            return false;
+        }
+        hash.update(buffer.data(), n);
+        return true;
+    };
+    if (size <= kSampleChunks * kSampleChunk) {
+        for (std::uint64_t at = 0; at < size; at += kSampleChunk) {
+            if (!read_at(at, static_cast<std::size_t>(std::min<std::uint64_t>(kSampleChunk, size - at)))) {
+                return std::unexpected(HashError{"read error in " + path.string()});
+            }
+        }
+        return hash.hex();
+    }
+    const std::uint64_t last = size - kSampleChunk;
+    for (std::size_t i = 0; i < kSampleChunks; ++i) {
+        if (!read_at(i * last / (kSampleChunks - 1), kSampleChunk)) {
+            return std::unexpected(HashError{"read error in " + path.string()});
+        }
     }
     return hash.hex();
 }

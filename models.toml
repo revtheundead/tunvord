@@ -1,5 +1,8 @@
 # Pinned model files. Every file is checked by size and sha256 after download, and again
-# before any benchmark, eval, gate or release run. Revisions and hashes were read from the
+# before any benchmark, eval, gate or release run. Large files also pin sample_sha256, the digest
+# of 64 sampled 64 KiB chunks (src/server/sha256.hpp), which tunvord checks on every load and
+# scripts/scan_foreign_block.py checks at session start. The 8B file and CI's BF16 copy weren't
+# at hand to sample, so their loads check the size only. Revisions and hashes were read from the
 # Hugging Face API on 2026-11-30; small files were also checked against their git blob ids.
 
 [reference.qwen3-0_6b]
@@ -11,8 +14,8 @@ licence = "Apache-2.0"
 "config.json" = { size = 726, sha256 = "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd" }
 "generation_config.json" = { size = 239, sha256 = "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2" }
 "merges.txt" = { size = 1671853, sha256 = "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5" }
-"model.safetensors" = { size = 1503300328, sha256 = "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b" }
-"tokenizer.json" = { size = 11422654, sha256 = "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4" }
+"model.safetensors" = { size = 1503300328, sha256 = "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b", sample_sha256 = "dae21ede8ec8c38e683f3f18e4656768d00a0e07622f99107bf791f4076fed6c" }
+"tokenizer.json" = { size = 11422654, sha256 = "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4", sample_sha256 = "952889c16d4d4173a7261ebf4e42560ed78e90e9896ef327266e78c3620ec324" }
 "tokenizer_config.json" = { size = 9732, sha256 = "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101" }
 "vocab.json" = { size = 2776833, sha256 = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" }
 
@@ -27,10 +30,10 @@ licence = "Apache-2.0"
 "config.json" = { size = 726, sha256 = "1ddb5b89ebc90dcb417a45c213d818577e65976454d29385c8f6140771d95197" }
 "generation_config.json" = { size = 239, sha256 = "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2" }
 "merges.txt" = { size = 1671853, sha256 = "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5" }
-"model-00001-of-00002.safetensors" = { size = 3441185608, sha256 = "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5" }
-"model-00002-of-00002.safetensors" = { size = 622329984, sha256 = "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9" }
+"model-00001-of-00002.safetensors" = { size = 3441185608, sha256 = "169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5", sample_sha256 = "79bc5e48faca9f3f2c728935145b1afd36f084fc2ed5578131470cf8c89af929" }
+"model-00002-of-00002.safetensors" = { size = 622329984, sha256 = "912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9", sample_sha256 = "e468ab8222e1debd5e5af72f5f784d09e9d4ad3978502bf9fe8681b292f7260c" }
 "model.safetensors.index.json" = { size = 25605, sha256 = "0d660e94b165eb912669a5249dff44b83188c4777a07ddb9611fb78d91b0578d" }
-"tokenizer.json" = { size = 11422654, sha256 = "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4" }
+"tokenizer.json" = { size = 11422654, sha256 = "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4", sample_sha256 = "952889c16d4d4173a7261ebf4e42560ed78e90e9896ef327266e78c3620ec324" }
 "tokenizer_config.json" = { size = 9732, sha256 = "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101" }
 "vocab.json" = { size = 2776833, sha256 = "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910" }
 
@@ -44,7 +47,7 @@ licence = "Apache-2.0"
 
 [reference.qwen2_5-0_5b-instruct.files]
 "config.json" = { size = 659, sha256 = "18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45" }
-"tokenizer.json" = { size = 7031645, sha256 = "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539" }
+"tokenizer.json" = { size = 7031645, sha256 = "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539", sample_sha256 = "543c3c6c075220eaea087416b663f705f4031255d002179f443b87eb5e09e9f4" }
 "tokenizer_config.json" = { size = 7305, sha256 = "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583" }
 
 # GGUF files made locally from the pinned reference weights with the offline tools in
@@ -56,6 +59,7 @@ tool = "llama_cpp v1.1.0"
 command = "convert_hf_to_gguf.py <snapshot> --outtype bf16"
 size = 1509347264
 sha256 = "b3314af73afc08afe683ff7772c536df84aa2970ab4ed0202976652151cf6bac"
+sample_sha256 = "0211671553579eb54bbfb5c37eff09df314807da1567500687b59be7293a0083"
 
 # The same model written by our own converter (python -m tunvord.reference.convert) for CI's PR
 # slice: the same tensors byte for byte, without llama.cpp's second copy of the tied output
@@ -76,6 +80,7 @@ tool = "llama_cpp v1.1.0"
 command = "llama-quantize <bf16-ci> <out> Q4_K_M"
 size = 396704320
 sha256 = "7022501ba2f7a97ebe2d1c6cf1a6361674419a7e23c08d053db30c7aed8d39d6"
+sample_sha256 = "2a2d2cae137072438082429a4edde841e2551e10433b31066ada6216c0cdb294"
 
 [gguf.qwen3-1_7b-bf16]
 from = "reference.qwen3-1_7b"
@@ -83,6 +88,7 @@ tool = "llama_cpp v1.1.0"
 command = "convert_hf_to_gguf.py <snapshot> --outtype bf16"
 size = 4069679104
 sha256 = "6a0966555c4c867e1e52fca5fb7fbbddd858f27d9a6f00f8fa09f336e93ebd88"
+sample_sha256 = "d7bd7dc65f6d61c71fc103ce5f325ee1478e81b34444fb64a335bf1c9ac097e7"
 
 # The correctness text set: public-domain books from Project Gutenberg, read as token windows.
 # Each run draws `per_book` windows of `window` tokens from each book at offsets set by its
@@ -147,6 +153,7 @@ revision = "23749fefcc72300e3a2ad315e1317431b06b590a"
 file = "Qwen3-0.6B-Q8_0.gguf"
 size = 639446688
 sha256 = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+sample_sha256 = "9f19dbc74d0cf6b0b7574c079c4bc771e3eb2776ea8ffcea38afb6004af90e3e"
 licence = "Apache-2.0"
 
 [pull.qwen3-1_7b-q8_0]
@@ -155,6 +162,7 @@ revision = "90862c4b9d2787eaed51d12237eafdfe7c5f6077"
 file = "Qwen3-1.7B-Q8_0.gguf"
 size = 1834426016
 sha256 = "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a"
+sample_sha256 = "74ad3553e8caf42842b23e8bf192e047293e82e810af5a310fedaaa0a26f79b0"
 licence = "Apache-2.0"
 
 # Read from the Hugging Face API on 2026-12-07.

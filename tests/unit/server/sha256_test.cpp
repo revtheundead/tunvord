@@ -50,4 +50,35 @@ TEST(Sha256, FilesHashLikeTheirBytes) {
     EXPECT_FALSE(tunvord::server::sha256_file(path));  // gone now
 }
 
+// The sample digest's known answer, the same as python/tests/test_scan_models.py's: bytes i % 251
+// over 5 MiB and 123 bytes, more than the whole-file limit, so the digest samples it.
+TEST(Sha256, TheSampleDigestMatchesTheScannersKnownAnswer) {
+    const auto path = std::filesystem::temp_directory_path() / "tunvord-sample-test.bin";
+    std::string content(5 * 1024 * 1024 + 123, '\0');
+    for (std::size_t i = 0; i < content.size(); ++i) {
+        content[i] = static_cast<char>(i % 251);
+    }
+    std::ofstream(path, std::ios::binary) << content;
+    const auto got = tunvord::server::sample_sha256_file(path);
+    ASSERT_TRUE(got);
+    EXPECT_EQ(*got, "d2be7e97f0272b97eaa2d6b97bd740fd52d6eba2074c0f890811789b883076b1");
+    // The last byte is in the last chunk; a byte between two chunks isn't sampled.
+    content.back() = static_cast<char>(content.back() ^ 0x55);
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << content;
+    EXPECT_NE(*tunvord::server::sample_sha256_file(path), *got);
+    std::filesystem::remove(path);
+    EXPECT_FALSE(tunvord::server::sample_sha256_file(path));
+}
+
+TEST(Sha256, ASmallFileIsSampledWhole) {
+    const auto path = std::filesystem::temp_directory_path() / "tunvord-sample-small.bin";
+    const std::string content(1000, 'z');
+    std::ofstream(path, std::ios::binary) << content;
+    const auto got = tunvord::server::sample_sha256_file(path);
+    std::filesystem::remove(path);
+    ASSERT_TRUE(got);
+    std::string expected("\xe8\x03\0\0\0\0\0\0", 8);  // 1000 as 8 little-endian bytes
+    EXPECT_EQ(*got, digest(expected + content));
+}
+
 }  // namespace

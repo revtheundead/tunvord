@@ -157,12 +157,38 @@ TEST_F(Pull, ADamagedFileUnderItsFinalNameIsReported) {
     EXPECT_NE(path.error().message.find("doesn't match its pin"), std::string::npos);
 }
 
+// Loading checks a pinned model's size and sample digest. A file can be checked by size alone when
+// its pin has no sample digest, and damage at the start or end is found either way it is pinned.
+TEST_F(Pull, TheQuickCheckFindsAWrongSizeAndADamagedEnd) {
+    fs::create_directories(dir_);
+    const fs::path file = dir_ / "model.gguf";
+    std::string content(5U << 20U, 'w');
+    std::ofstream(file, std::ios::binary) << content;
+    const std::string sample = *tunvord::server::sample_sha256_file(file);
+    const std::string sha = sha_of(content);
+    CatalogEntry entry{"test-model", "org/repo", "rev", "model.gguf", content.size(), sha, "MIT", sample};
+    EXPECT_EQ(tunvord::cli::quick_check(file, entry), std::nullopt);
+
+    content.front() = 'X';  // the damage this disk does most: the start of a file
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << content;
+    const std::string damaged = tunvord::cli::quick_check(file, entry).value_or("");
+    EXPECT_NE(damaged.find("damaged"), std::string::npos) << damaged;
+    EXPECT_NE(damaged.find("tunvord pull test-model"), std::string::npos) << damaged;
+
+    entry.sample_sha256 = {};  // size only
+    EXPECT_EQ(tunvord::cli::quick_check(file, entry), std::nullopt);
+    entry.size += 1;
+    const std::string wrong = tunvord::cli::quick_check(file, entry).value_or("");
+    EXPECT_NE(wrong.find("pin says"), std::string::npos) << wrong;
+}
+
 TEST(Catalog, NamesAreUniqueAndPinsWellFormed) {
     std::set<std::string_view> names;
     for (const auto& m : tunvord::cli::catalog()) {
         EXPECT_TRUE(names.insert(m.name).second) << m.name;
         EXPECT_EQ(m.sha256.size(), 64U) << m.name;
         EXPECT_EQ(m.revision.size(), 40U) << m.name;
+        EXPECT_TRUE(m.sample_sha256.empty() || m.sample_sha256.size() == 64U) << m.name;
         EXPECT_EQ(tunvord::cli::find_model(m.name), &m);
     }
     EXPECT_EQ(tunvord::cli::find_model("nope"), nullptr);

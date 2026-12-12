@@ -16,6 +16,10 @@ struct CatalogEntry {
     std::uint64_t size = 0;
     std::string_view sha256;
     std::string_view licence;
+    // The quick check's digest (server::sample_sha256_file), checked when a model loads; the full
+    // sha256 is checked by pull, verify and --verify. Empty for a model whose file wasn't at hand
+    // when it was pinned: then loading checks the size only.
+    std::string_view sample_sha256{};
 };
 
 [[nodiscard]] std::span<const CatalogEntry> catalog() noexcept;
