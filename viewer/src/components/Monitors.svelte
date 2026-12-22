@@ -6,7 +6,7 @@
   import { clientName, clock } from "../lib/format";
   import { fetchTrace, isSpecial, shown, type Trace } from "../lib/inspect";
   import { stagger } from "../lib/motion";
-  import { glide, leave, origin, rise } from "../lib/motion";
+  import { fromControl, glide, leave, rise } from "../lib/motion";
   import type { MonitorInfo, MonitorResult } from "../lib/types";
   import rawFacts from "../data/monitor-facts.json";
   import BadgeChip from "./BadgeChip.svelte";
@@ -364,7 +364,7 @@
             <Button variant="primary" disabled={testing || !testText.trim()} onclick={test}>{testing ? "Scoring…" : "Score it"}</Button>
           </div>
           <p class="meta">Sent as a request with one generated token, so every monitor reads it as it would any request, and it appears in Inspect. Its action runs too.</p>
-          {#if testError}<p class="problem" in:origin>⊘ {testError}</p>{/if}
+          {#if testError}<p class="problem" in:fromControl>⊘ {testError}</p>{/if}
           {#if testResult}
             {@const t = testResult.results.find((x) => x.name === m.name)}
             {#key testResult}

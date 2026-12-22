@@ -12,7 +12,7 @@
   import Markdown from "./Markdown.svelte";
   import Button from "./ui/Button.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
-  import { glide, leave, rise, stagger } from "../lib/motion";
+  import { depart, glide, leave, rise, stagger } from "../lib/motion";
 
   const s = $derived(live.system);
   const engine = $derived(live.engine);
@@ -77,7 +77,9 @@
   let ask = $state("");
   function submit(e: SubmitEvent): void {
     e.preventDefault();
-    if (ask.trim()) go("chat", ask.trim());
+    if (!ask.trim()) return;
+    depart(document.getElementById("ask"));
+    go("chat", ask.trim());
   }
 </script>
 
