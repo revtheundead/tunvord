@@ -24,7 +24,7 @@ GROUPS = {
     ),
     "gate": re.compile(
         r"^(src/(kernels|gguf|tokenizer|chat|model|observe|monitor|runtime)/|src/cli/(offline|catalog)"
-        r"|results/data/monitor-gate/|results/data/.*calibrated\.probe\.safetensors$"
+        r"|results/data/monitor-gate[^/]*/|results/data/.*calibrated\.probe\.safetensors$"
         r"|python/src/tunvord/(gate|probes/probefile)|uv\.lock$|\.github/workflows/monitor-gate\.yml|" + BUILD + ")"
     ),
     "fuzz": re.compile(

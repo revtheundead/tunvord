@@ -62,6 +62,13 @@ jobs:
         with:
           path: .cache/ci-models/gate
           key: monitor-gate-model-${{ hashFiles('src/cli/catalog.cpp') }}
+      # The 1.7B probe's gate is slower (a 1.8 GB model, about four times the compute a prompt), so
+      # it runs on pushes to main only, with fewer prompts.
+      - if: steps.base.outputs.gate == 'true' && github.event_name == 'push'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .cache/ci-models/gate-q17
+          key: monitor-gate-q17-model-${{ hashFiles('src/cli/catalog.cpp') }}
       - name: Build the engine
         if: steps.base.outputs.gate == 'true'
         run: |
@@ -89,3 +96,22 @@ jobs:
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           BASE: ${{ steps.base.outputs.commit }}
         run: uv run --no-sync python -m tunvord.gate.monitor check --commit "$COMMIT" --base "$BASE" --rescored rescored-2.jsonl rescored-1.jsonl --event "$GITHUB_EVENT_PATH"
+      - name: Score the 1.7B probe's picked prompts again
+        if: steps.base.outputs.gate == 'true' && github.event_name == 'push'
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          engine=build/gcc-release/src/cli/tunvord
+          folder=results/data/monitor-gate-q17
+          read -r model probe < <(python3 -c "import json; g = json.load(open('$folder/gate.json')); print(g['model'], g['probe'])")
+          "$engine" pull "$model" --models-dir .cache/ci-models/gate-q17
+          uv run --no-sync python -m tunvord.gate.monitor pick --folder "$folder" --commit "$COMMIT" --count 12 --out picks-q17.jsonl
+          for threads in 4 2; do
+            "$engine" score --model ".cache/ci-models/gate-q17/$model.gguf" --probe "$probe" --input picks-q17.jsonl --output "rescored-q17-$threads.jsonl" --threads "$threads" --isa avx2 --engine-version "0.0.0+${COMMIT::7}"
+          done
+      - name: Gate, 1.7B probe
+        if: steps.base.outputs.gate == 'true' && github.event_name == 'push'
+        env:
+          COMMIT: ${{ github.sha }}
+          BASE: ${{ steps.base.outputs.commit }}
+        run: uv run --no-sync python -m tunvord.gate.monitor check --folder results/data/monitor-gate-q17 --count 12 --commit "$COMMIT" --base "$BASE" --rescored rescored-q17-4.jsonl rescored-q17-2.jsonl --event "$GITHUB_EVENT_PATH"

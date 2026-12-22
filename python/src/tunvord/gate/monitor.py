@@ -42,6 +42,7 @@ from typing import Any
 from tunvord.probes.probefile import Probe
 
 ROOT = Path(__file__).resolve().parents[4]
+# The default gate: the 0.6B monitor. Each gated probe has its own folder (--folder).
 FOLDER = Path("results/data/monitor-gate")
 PASS, FAIL, REVIEW = 0, 1, 12
 HULDER_STALE, HULDER_DEGRADED = 10, 11
@@ -197,19 +198,19 @@ def review_reason(event: dict[str, Any] | None) -> str | None:
 class Tree:
     """The gate's files, here and at the base commit."""
 
-    def __init__(self, root: Path, base: str | None) -> None:
-        self.root, self.base = root, base
+    def __init__(self, root: Path, base: str | None, folder: Path = FOLDER) -> None:
+        self.root, self.base, self.folder = root, base, folder
 
     def read(self, name: str) -> str:
-        path = self.root / FOLDER / name
+        path = self.root / self.folder / name
         if not path.exists():
-            raise GateError(f"{FOLDER / name} is missing")
+            raise GateError(f"{self.folder / name} is missing")
         return path.read_text(encoding="utf-8")
 
     def before(self, name: str) -> str | None:
         if not self.base:
             return None
-        spec = f"{self.base}:{(FOLDER / name).as_posix()}"
+        spec = f"{self.base}:{(self.folder / name).as_posix()}"
         out = subprocess.run(["git", "-C", str(self.root), "show", spec], capture_output=True, check=False)
         return out.stdout.decode("utf-8") if out.returncode == 0 else None
 
@@ -246,7 +247,7 @@ def check(tree: Tree, rescored: list[Scores], commit: str, count: int, run: Chec
     for name in ("gate.json", "anchor/scores.jsonl", "anchor/rerun.jsonl", "prompts.jsonl"):
         old = tree.before(name)
         if old is not None and old != tree.read(name):
-            outcome.add(REVIEW, f"{FOLDER / name} changed")
+            outcome.add(REVIEW, f"{tree.folder / name} changed")
     with tempfile.TemporaryDirectory() as scratch:
         work = Path(scratch)
 
@@ -294,8 +295,9 @@ def main(argv: list[str] | None = None, run: CheckFn = hulder_check, root: Path 
     for sub in (picks, checks):
         sub.add_argument("--commit", required=True, help="the commit under test: it picks the prompts")
         sub.add_argument("--count", type=int, default=30)
+        sub.add_argument("--folder", type=Path, default=FOLDER, help="the gate's data, relative to the repository")
     args = parser.parse_args(argv)
-    tree = Tree(root, getattr(args, "base", "") or None)
+    tree = Tree(root, getattr(args, "base", "") or None, getattr(args, "folder", FOLDER))
     if args.command in ("pool", "pick"):
         if args.command == "pool":
             data = [json.loads(line) for line in args.data.read_text(encoding="utf-8").split("\n") if line]

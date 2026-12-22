@@ -1,0 +1,13 @@
+{
+  "engine_sha256": "b3e29e429b7b88c3f4dcec9a9a0bf2917eaf105339fea44250789478acedeec0",
+  "engine_version": "0.0.0+783496a",
+  "scores_engine_version": "0.0.0+0f5ad68",
+  "model_sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+  "data_sha256": "650841ef0abe6b1e8f112646e3af91e36ccb80cec8f60b9eb0e2e90080cbfe28",
+  "isa": "avx2",
+  "threads": [
+    4,
+    5
+  ],
+  "hulder": "0.5.0"
+}
