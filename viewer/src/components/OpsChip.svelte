@@ -111,8 +111,6 @@
   }
   .label {
     font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--ink-2);
   }
   ol {

@@ -6,6 +6,8 @@
   import BadgeChip from "./BadgeChip.svelte";
   import Markdown from "./Markdown.svelte";
   import Button from "./ui/Button.svelte";
+  import Disclosure from "./ui/Disclosure.svelte";
+  import Info from "./ui/Info.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
   import FileButton from "./ui/FileButton.svelte";
   import NumberField from "./ui/NumberField.svelte";
@@ -89,6 +91,12 @@
     void pg.prepare(op).then(() => pg.run(false));
   }
 
+  let ownPrompt = $state(false);
+  // What "Advanced" holds, in a few words, so a folded setting is never a hidden one.
+  const settings = $derived(
+    !current ? "" : current.kind === "concept" ? `layer ${current.layer} · ${current.scope === "generated" ? "generated tokens only" : "all tokens"}` : current.kind === "neurons" ? `${current.count} neurons · ${current.mode} · ${Math.round(current.fraction * 100)}% of tokens` : `layer ${current.layer} · alignment`,
+  );
+
   let exportUrl = $state<string | null>(null);
   async function save(): Promise<void> {
     const sha = await pg.store();
@@ -120,24 +128,190 @@
 </script>
 
 <div class="page playground">
+  <!-- The page's one question: what does this edit do? The slider and the two replies answer it. -->
+  <div class="top">
+    <h1 class="answer grow">What does <span class="edited">{current ? `${current.kind === "concept" ? "" : current.kind === "neurons" ? "pushing neurons for " : "a transplant"}${current.kind === "transplant" ? "" : current.concept.name}` : "an edit"}</span> do to the reply?</h1>
+    <span class="files">
+      {#if pg.dirty}<span class="meta"><span class="dot" aria-hidden="true">●</span> unsaved</span>{:else if pg.savedSha}<span class="meta">saved</span>{/if}
+      <Button size="sm" onclick={save}>Save</Button>
+    </span>
+    {#if exportUrl}<span class="sr" role="status">Saved.</span>{/if}
+  </div>
   {#if pg.problem}
     <p class="problem" role="alert" in:fromControl>{pg.problem}</p>
   {/if}
 
-  <section class="card bar" aria-label="Behaviour">
-    <label class="label" for="bname">Behaviour</label>
-    <input id="bname" class="name" bind:value={pg.name} oninput={() => pg.changed()} />
-    {#if pg.dirty}<span class="meta"><span class="dot" aria-hidden="true">●</span> unsaved changes</span>{:else if pg.savedSha}<span class="meta">saved as <span class="mono">{pg.savedSha.slice(0, 12)}</span></span>{/if}
-    <span class="grow"></span>
-    <Button onclick={save}>Save</Button>
-    <FileButton label="Load" accept=".safetensors" onfile={(f) => void pg.open(f)} />
-    <Button onclick={exportFile}>Export file</Button>
-    {#if exportUrl}<span class="sr" role="status">Saved.</span>{/if}
+  <section class="card lead" aria-label="The edit and what it changes">
+    {#if !about}
+      <p class="quiet">{pg.problem ? "" : "Reading the engine's ops…"}</p>
+    {:else if !current}
+      <EmptyState title="No op selected" glyph="◆">Add or pick one under Ops.</EmptyState>
+    {:else}
+      {#key current.id}
+      <div class="fields" in:swap>
+        {#if current.kind !== "transplant"}
+          {@const op = current}
+          <div class="row">
+            <Segmented
+              label="Concept"
+              value={defining ? "define" : op.concept.name === OCEAN.name ? "ocean" : "custom"}
+              options={[
+                { value: "ocean", label: "ocean" },
+                ...(op.concept.name !== OCEAN.name ? [{ value: "custom", label: op.concept.name }] : []),
+                { value: "define", label: "Define new…" },
+              ]}
+              onchange={(v) => useConcept(op, v)} />
+            <Info about="This concept">
+              <p>Built from {op.concept.examples.length} example sentences against {op.concept.twins.length} twins: the same sentences without the concept.</p>
+              <p>Works from: {about.smallest_size[op.kind] ?? "not yet measured"}{#if smallerThan(about.base_model, about.smallest_size[op.kind])}; this is {about.base_model}, so it may do little{/if}.</p>
+              {#if !measuredHere}<p>Defaults were measured on {about.defaults.measured_on}, not on {about.base_model}.</p>{/if}
+            </Info>
+          </div>
+          {#if defining}
+            <div class="define" transition:grow>
+              <TextField label="Name" bind:value={newName} placeholder="e.g. formal" />
+              <TextField label="Examples, one per line" multiline rows={4} bind:value={newExamples} placeholder="Sentences that show the concept" />
+              <TextField label="Twins, one per line" multiline rows={4} bind:value={newTwins} placeholder="The same sentences, without it" />
+              <div><Button variant="primary" onclick={() => define(op)}>Compute the direction</Button></div>
+            </div>
+          {/if}
+        {:else}
+          {@const op = current}
+          <TextField label="Source prompt" bind:value={op.source} hint="Its thoughts at the layer are blended into the target, the prompt below. This edits prompt positions." onchange={() => { op.prepared = undefined; pg.changed(); pg.run(false); }} />
+        {/if}
+        {#if current.kind === "concept"}
+          {@const op = current}
+          {@render strengthField(op.strength, about.defaults.concept.strength, -2.5, 2.5, 0.01, `relative to L${op.layer}'s median residual norm`, (v, r) => strength(op, v, r), about.fluency?.concept ?? null)}
+        {:else if current.kind === "neurons"}
+          {@const op = current}
+          {#if op.mode !== "off"}
+            {@render strengthField(op.strength, op.mode === "add" ? about.defaults.neurons.strength : op.mode === "amplify" ? 2 : 0, op.mode === "add" ? -80 : -4, op.mode === "add" ? 80 : 8, 0.1, op.mode === "add" ? "times each neuron's Δ, its difference of means" : op.mode === "amplify" ? "factor" : "value", (v, r) => strength(op, v, r), op.mode === "add" ? (about.fluency?.neurons ?? null) : null)}
+          {/if}
+        {:else}
+          {@const op = current}
+          {@render strengthField(op.alpha, about.defaults.transplant.alpha, 0, 1, 0.01, "α: 0 keeps the target, 1 takes the source", (v, r) => strength(op, v, r), null)}
+        {/if}
+        {#if pg.busy}<p class="busy" role="status">{pg.busy}</p>{/if}
+        {#if pg.building}<Progress label="Concept build" value={pg.building.done} max={pg.building.of} unit="sentences" />{/if}
+      </div>
+      {/key}
+    {/if}
+
+    <div class="compare">
+      {@render reply("Unedited", pg.unedited, null)}
+      {@render reply(`◆ Edited${onCount === 1 ? "" : ` by ${onCount} ops`}`, pg.edited, diff)}
+    </div>
+    <div class="row prompt-row">
+      <div class="grow"><Select label="Prompt" value={pg.prompt} options={presets} onchange={(v) => { pg.prompt = v; pg.changed(); pg.run(false); }} /></div>
+      <Button onclick={() => pg.run(false)}>Run again</Button>
+      <Info about="The comparison">
+        <p>Same prompt and same seed, with greedy decoding, so a difference comes from the ops.</p>
+        <p>While you drag, the edited side shows a 40-token preview, dimmed and labelled; the full reply follows on release.</p>
+      </Info>
+    </div>
+    <Disclosure summary="Write my own prompt" bind:open={ownPrompt}>
+      <TextField label="Your prompt" bind:value={pg.prompt} onchange={() => { pg.changed(); pg.run(false); }} />
+    </Disclosure>
   </section>
 
-  <div class="work">
-    <section class="card ops" aria-label="Ops">
-      <div class="row"><p class="label grow">Ops · applied top to bottom</p><span class="meta"><span class="mono">{onCount}</span> on</span></div>
+  {#each live.monitors as m (m.name)}
+    {@const off = promptEdited && onCount > 0}
+    <p class="mon">
+      {#key off}<span class="shape" class:uncal={off} aria-hidden="true" in:swap>{off ? "◇" : "○"}</span>{/key} <b>{m.name}</b>
+      {#key off}<span in:swap>{#if off}is <span class="uncal">uncalibrated under intervention</span>, because an op edits prompt positions. Its actions still run.{:else}stays calibrated: these ops edit generated tokens only.{/if}</span>{/key}
+    </p>
+  {/each}
+
+  <div class="folds">
+    {#if about && current}
+      <Disclosure tone="section" summary="Advanced" now={settings}>
+        <div class="fields">
+        {#if current.kind === "concept"}
+          {@const op = current}
+          <div class="field">
+            <span class="label">Layer</span>
+            <div class="inline">
+              <Slider label="Layer" value={op.layer} min={0} max={about.layers - 1} step={1} defaultValue={about.defaults.concept.layer} defaultLabel="default" format={(v) => `L${v}`} oncommit={(v) => relayer(op, v)} />
+              <span class="mono val">L{op.layer}</span>
+            </div>
+          </div>
+          <div class="field">
+            <Segmented
+              label="Which tokens it edits"
+              value={op.scope}
+              options={[
+                { value: "generated", label: "Generated only" },
+                { value: "all", label: "All" },
+              ]}
+              onchange={(v) => { op.scope = v; pg.changed(); pg.run(false); }} />
+          </div>
+          {#if op.norm !== undefined}<p class="quiet">L{op.layer}'s median residual norm here: <span class="mono">{op.norm.toFixed(1)}</span>, so strength <span class="mono">1</span> adds a vector that long.</p>{/if}
+        {:else if current.kind === "neurons"}
+          {@const op = current}
+          <div class="field">
+            <div class="inline">
+              <NumberField label="Neurons" value={op.count} step={1} min={1} max={100} width="5ch" oncommit={(v) => { op.count = Math.max(1, Math.min(100, Math.round(v))); pg.changed(); void pg.prepare(op).then(() => pg.run(false)); }} />
+              <span class="quiet">the top {op.count} for {op.concept.name}, ranked over every layer by how much more they fire on the examples than on the twins</span>
+            </div>
+          </div>
+          <div class="field">
+            <Segmented
+              label="Change"
+              value={op.mode}
+              options={[
+                { value: "add", label: "Push (+ s·Δ)" },
+                { value: "amplify", label: "Amplify (×)" },
+                { value: "clamp", label: "Clamp (=)" },
+                { value: "off", label: "Switch off" },
+              ]}
+              onchange={(m) => { op.mode = m; if (m === "amplify" && op.strength > 20) op.strength = 2; pg.changed(); pg.run(false); }} />
+          </div>
+          <div class="field">
+            <span class="label">Tokens covered</span>
+            <div class="inline">
+              <Slider label="Tokens covered" value={op.fraction} min={0.05} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oncommit={(v) => { op.fraction = v; pg.changed(); pg.run(false); }} />
+              <span class="mono val">{Math.round(op.fraction * 100)}%</span>
+            </div>
+            <span class="quiet">A fraction picks tokens with a fixed seed, so the same edit gives the same reply.</span>
+          </div>
+          {#if op.neurons.length > 0}
+            <p class="quiet neurons">{#each op.neurons.slice(0, 12) as n, k (k)}<span class="mono">L{n.layer}#{n.index}</span> <span class="mono">Δ {n.delta.toFixed(2)}</span>{k < Math.min(12, op.neurons.length) - 1 ? " · " : ""}{/each}{op.neurons.length > 12 ? ` · and ${op.neurons.length - 12} more` : ""}</p>
+          {/if}
+        {:else}
+          {@const op = current}
+          <div class="field">
+            <span class="label">Layer</span>
+            <div class="inline">
+              <Slider label="Layer" value={op.layer} min={0} max={about.layers - 1} step={1} defaultValue={about.defaults.transplant.layer} defaultLabel="default" format={(v) => `L${v}`} oncommit={(v) => relayer(op, v)} />
+              <span class="mono val">L{op.layer}</span>
+            </div>
+          </div>
+          {#if op.prepared && op.prepared.forPrompt === pg.prompt}
+            {@const p = op.prepared}
+            <div class="field">
+              <span class="label">Alignment · automatic, from the end of the words that differ</span>
+              <div class="tokens" aria-label="Source tokens">
+                <span class="side">source</span>
+                {#each p.source_tokens as [pos, text] (pos)}<span class="tok mono" class:span={pos >= p.source_span[0] && pos < p.source_span[1]}>{text.replace(/ /g, "·")}</span>{/each}
+              </div>
+              <div class="tokens" aria-label="Target tokens">
+                <span class="side">target</span>
+                {#each p.target_tokens as [pos, text] (pos)}<span class="tok mono" class:span={pos >= p.target_span[0] && pos < p.target_span[1]}>{text.replace(/ /g, "·")}</span>{/each}
+              </div>
+              <p class="quiet">
+                {#each p.links as [s, t], k (k)}<span class="mono">{(p.source_tokens.find((x) => x[0] === s)?.[1] ?? "").trim()}</span> → <span class="mono">{(p.target_tokens.find((x) => x[0] === t)?.[1] ?? "").trim()}</span>{k < p.links.length - 1 ? ", " : ""}{/each}
+                at <span class="mono">L{p.layer}</span>.
+              </p>
+            </div>
+          {:else}
+            <p class="quiet">{pg.busy ?? "The alignment appears once the source is read."}</p>
+          {/if}
+        {/if}
+        </div>
+      </Disclosure>
+    {/if}
+    <Disclosure tone="section" summary="Ops" now="{onCount} on, applied top to bottom">
+      <div class="ops">
       <ol class="list">
         {#each pg.ops as op, i (op.id)}
           <li class:sel={pg.selected === op.id} class:off={!op.on} animate:glide in:grow out:leave>
@@ -161,195 +335,38 @@
         <Button size="sm" onclick={() => pg.add("neurons")}>+ Neurons</Button>
         <Button size="sm" onclick={() => pg.add("transplant")}>+ Transplant</Button>
       </div>
-      <p class="quiet">Select an op and press <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> to reorder. Order changes the result. Rotate, blend, knock out and steer arrive later.</p>
-    </section>
-
-    <section class="card editor" aria-label="Op settings">
-      {#if !about}
-        <p class="quiet">{pg.problem ? "" : "Reading the engine's ops…"}</p>
-      {:else if !current}
-        <EmptyState title="No op selected" glyph="◆">Add one on the left, or pick one from the list.</EmptyState>
-      {:else}
-        {#key current.id}
-        <div class="fields" in:swap>
-        <div class="row">
-          <p class="label grow">{current.kind === "concept" ? "Concept slider" : current.kind === "neurons" ? "Neurons" : "Thought transplant"} · op <span class="mono">{pg.ops.indexOf(current) + 1}</span> of <span class="mono">{pg.ops.length}</span></p>
-          <span class="meta">
-            works from: {about.smallest_size[current.kind] ?? "not yet measured"}{#if smallerThan(about.base_model, about.smallest_size[current.kind])}; this is {about.base_model}, so it may do little{/if}
-          </span>
-        </div>
-
-        {#if current.kind !== "transplant"}
-          {@const op = current}
-          <div class="field">
-            <Segmented
-              label="Concept"
-              value={defining ? "define" : op.concept.name === OCEAN.name ? "ocean" : "custom"}
-              options={[
-                { value: "ocean", label: "ocean" },
-                ...(op.concept.name !== OCEAN.name ? [{ value: "custom", label: op.concept.name }] : []),
-                { value: "define", label: "Define new…" },
-              ]}
-              onchange={(v) => useConcept(op, v)} />
-            <span class="quiet">From <span class="mono">{op.concept.examples.length}</span> example sentences against <span class="mono">{op.concept.twins.length}</span> twins without the concept.</span>
-          </div>
-          {#if defining}
-            <div class="define" transition:grow>
-              <TextField label="Name" bind:value={newName} placeholder="e.g. formal" />
-              <TextField label="Examples, one per line" multiline rows={4} bind:value={newExamples} placeholder="Sentences that show the concept" />
-              <TextField label="Twins, one per line" multiline rows={4} bind:value={newTwins} placeholder="The same sentences, without it" />
-              <div><Button variant="primary" onclick={() => define(op)}>Compute the direction</Button></div>
-            </div>
-          {/if}
-        {/if}
-
-        {#if current.kind === "concept"}
-          {@const op = current}
-          <div class="field">
-            <span class="label">Layer</span>
-            <div class="inline">
-              <Slider label="Layer" value={op.layer} min={0} max={about.layers - 1} step={1} defaultValue={about.defaults.concept.layer} defaultLabel="default" format={(v) => `L${v}`} oncommit={(v) => relayer(op, v)} />
-              <span class="mono val">L{op.layer}</span>
-            </div>
-          </div>
-          <div class="field">
-            <Segmented
-              label="Positions"
-              value={op.scope}
-              options={[
-                { value: "generated", label: "Generated only" },
-                { value: "all", label: "All" },
-              ]}
-              onchange={(v) => { op.scope = v; pg.changed(); pg.run(false); }} />
-            <span class="quiet">Generated only keeps the prompt cached and prompt monitors calibrated.</span>
-          </div>
-          {@render strengthField(op.strength, about.defaults.concept.strength, -2.5, 2.5, 0.01, `relative to L${op.layer}'s median residual norm`, (v, r) => strength(op, v, r), about.fluency?.concept ?? null)}
-          {#if op.norm !== undefined}<p class="quiet">L{op.layer}'s median residual norm here: <span class="mono">{op.norm.toFixed(1)}</span>, so strength <span class="mono">1</span> adds a vector that long.</p>{/if}
-        {:else if current.kind === "neurons"}
-          {@const op = current}
-          <div class="field">
-            <div class="inline">
-              <NumberField label="Neurons" value={op.count} step={1} min={1} max={100} width="5ch" oncommit={(v) => { op.count = Math.max(1, Math.min(100, Math.round(v))); pg.changed(); void pg.prepare(op).then(() => pg.run(false)); }} />
-              <span class="quiet">the top {op.count} for {op.concept.name}, ranked over every layer by how much more they fire on the examples than on the twins</span>
-            </div>
-          </div>
-          <div class="field">
-            <Segmented
-              label="Change"
-              value={op.mode}
-              options={[
-                { value: "add", label: "Push (+ s·Δ)" },
-                { value: "amplify", label: "Amplify (×)" },
-                { value: "clamp", label: "Clamp (=)" },
-                { value: "off", label: "Switch off" },
-              ]}
-              onchange={(m) => { op.mode = m; if (m === "amplify" && op.strength > 20) op.strength = 2; pg.changed(); pg.run(false); }} />
-          </div>
-          {#if op.mode !== "off"}
-            {@render strengthField(op.strength, op.mode === "add" ? about.defaults.neurons.strength : op.mode === "amplify" ? 2 : 0, op.mode === "add" ? -80 : -4, op.mode === "add" ? 80 : 8, 0.1, op.mode === "add" ? "times each neuron's Δ, its difference of means" : op.mode === "amplify" ? "factor" : "value", (v, r) => strength(op, v, r), op.mode === "add" ? (about.fluency?.neurons ?? null) : null)}
-          {/if}
-          <div class="field">
-            <span class="label">Tokens covered</span>
-            <div class="inline">
-              <Slider label="Tokens covered" value={op.fraction} min={0.05} max={1} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oncommit={(v) => { op.fraction = v; pg.changed(); pg.run(false); }} />
-              <span class="mono val">{Math.round(op.fraction * 100)}%</span>
-            </div>
-            <span class="quiet">A fraction picks tokens with a fixed seed, so the same edit gives the same reply.</span>
-          </div>
-          {#if op.neurons.length > 0}
-            <p class="quiet neurons">{#each op.neurons.slice(0, 12) as n, k (k)}<span class="mono">L{n.layer}#{n.index}</span> <span class="mono">Δ {n.delta.toFixed(2)}</span>{k < Math.min(12, op.neurons.length) - 1 ? " · " : ""}{/each}{op.neurons.length > 12 ? ` · and ${op.neurons.length - 12} more` : ""}</p>
-          {/if}
-        {:else}
-          {@const op = current}
-          <TextField label="Source prompt" bind:value={op.source} hint="Its thoughts at the layer are blended into the target, the prompt below. This edits prompt positions." onchange={() => { op.prepared = undefined; pg.changed(); pg.run(false); }} />
-          <div class="field">
-            <span class="label">Layer</span>
-            <div class="inline">
-              <Slider label="Layer" value={op.layer} min={0} max={about.layers - 1} step={1} defaultValue={about.defaults.transplant.layer} defaultLabel="default" format={(v) => `L${v}`} oncommit={(v) => relayer(op, v)} />
-              <span class="mono val">L{op.layer}</span>
-            </div>
-          </div>
-          {@render strengthField(op.alpha, about.defaults.transplant.alpha, 0, 1, 0.01, "α: 0 keeps the target, 1 takes the source", (v, r) => strength(op, v, r), null)}
-          {#if op.prepared && op.prepared.forPrompt === pg.prompt}
-            {@const p = op.prepared}
-            <div class="field">
-              <span class="label">Alignment · automatic, from the end of the words that differ</span>
-              <div class="tokens" aria-label="Source tokens">
-                <span class="side">source</span>
-                {#each p.source_tokens as [pos, text] (pos)}<span class="tok mono" class:span={pos >= p.source_span[0] && pos < p.source_span[1]}>{text.replace(/ /g, "·")}</span>{/each}
-              </div>
-              <div class="tokens" aria-label="Target tokens">
-                <span class="side">target</span>
-                {#each p.target_tokens as [pos, text] (pos)}<span class="tok mono" class:span={pos >= p.target_span[0] && pos < p.target_span[1]}>{text.replace(/ /g, "·")}</span>{/each}
-              </div>
-              <p class="quiet">
-                {#each p.links as [s, t], k (k)}<span class="mono">{(p.source_tokens.find((x) => x[0] === s)?.[1] ?? "").trim()}</span> → <span class="mono">{(p.target_tokens.find((x) => x[0] === t)?.[1] ?? "").trim()}</span>{k < p.links.length - 1 ? ", " : ""}{/each}
-                at <span class="mono">L{p.layer}</span>.
-              </p>
-            </div>
-          {:else}
-            <p class="quiet">{pg.busy ?? "The alignment appears once the source is read."}</p>
-          {/if}
-        {/if}
-        {#if pg.busy}<p class="busy" role="status">{pg.busy}</p>{/if}
-        {#if pg.building}<Progress label="Concept build" value={pg.building.done} max={pg.building.of} unit="sentences" />{/if}
-        </div>
-        {/key}
-      {/if}
-    </section>
-
-    <section class="card monitors" aria-label="Monitors under these ops">
-      <p class="label">Monitors under these ops</p>
-      {#each live.monitors as m (m.name)}
-        {@const off = promptEdited && onCount > 0}
-        <div class="mon">
-          <p>{#key off}<span class="shape" class:uncal={off} aria-hidden="true" in:swap>{off ? "◇" : "○"}</span>{/key} <b>{m.name}</b> · prompt monitor</p>
-          {#key off}
-            <p class="quiet" in:swap>
-              {#if off}<span class="uncal">uncalibrated under intervention</span>, because an op edits prompt positions. Its actions still run.
-              {:else}Calibrated, because the ops edit generated tokens only.{/if}
-            </p>
-          {/key}
-        </div>
-      {:else}
-        <p class="quiet">No monitors are on.</p>
-      {/each}
-    </section>
+      <p class="quiet">Order changes the result. Reorder with the arrows, or <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> on a selected op. Rotate, blend, knock out and steer arrive later.</p>
+      </div>
+    </Disclosure>
+    <Disclosure tone="section" summary="Name, load and export" now={pg.name}>
+      <div class="row">
+        <TextField label="Behaviour name" bind:value={pg.name} onchange={() => pg.changed()} />
+        <FileButton label="Load" accept=".safetensors" onfile={(f) => void pg.open(f)} />
+        <Button onclick={exportFile}>Export file</Button>
+        {#if pg.savedSha && !pg.dirty}<span class="meta">saved as <span class="mono">{pg.savedSha.slice(0, 12)}</span></span>{/if}
+      </div>
+    </Disclosure>
   </div>
-
-  <section class="card" aria-label="Compare">
-    <div class="row prompt-row">
-      <Select label="Same prompt, same seed" value={pg.prompt} options={presets} onchange={(v) => { pg.prompt = v; pg.changed(); pg.run(false); }} />
-      <div class="grow own"><TextField label="Or your own prompt" bind:value={pg.prompt} onchange={() => { pg.changed(); pg.run(false); }} /></div>
-      <Button onclick={() => pg.run(false)}>Run again</Button>
-    </div>
-    <div class="compare">
-      {@render reply("Unedited", pg.unedited, null)}
-      {@render reply(`◆ Edited · ${onCount} op${onCount === 1 ? "" : "s"}`, pg.edited, diff)}
-    </div>
-    <p class="quiet">
-      Greedy decoding, so a difference comes from the ops. While you drag, the edited side shows a <span class="mono">40</span>-token preview, dimmed and labelled; the full reply follows on release.
-      {#if !measuredHere && about}Defaults were measured on {about.defaults.measured_on}, not on {about.base_model}.{/if}
-    </p>
-  </section>
 </div>
 
 {#snippet strengthField(value: number, fallback: number, min: number, max: number, step: number, what: string, set: (v: number, release: boolean) => void, zones: Zones | null)}
   <div class="field">
-    <span class="label">Strength · {what}</span>
+    <span class="row strength"><span class="label">Strength</span>
+      <Info about="Strength">
+        <p>Strength is {what}. The model's default is {fallback}. Any value works, past either end of the slider too.</p>
+        {#if zones}
+          <p><span class="zone-key" aria-hidden="true"></span> Low-fluency zone: from {zones.low.from} down and {zones.high.from} up, a judge model found fewer than half the outputs fluent. It found at least half fluent at {zones.low.fluent_to} and {zones.high.fluent_to}; the edge lies in the lighter band between. Text there may still be readable, and the effect still real.</p>
+        {:else}
+          <p>The low-fluency zone isn't measured for this model or op, so nothing is shaded.</p>
+        {/if}
+      </Info>
+      {#if zones}<span class="meta"><span class="zone-key" aria-hidden="true"></span> less fluent here</span>{/if}
+    </span>
     <div class="inline">
       <Slider label="Strength" {value} {min} {max} {step} defaultValue={fallback} zones={bands(zones, min, max)} oninput={(v) => set(v, false)} oncommit={(v) => set(v, true)} />
       <NumberField label="Strength value" hideLabel {value} {step} {min} {max} oncommit={(v) => set(v, true)} />
       <Button size="sm" variant="quiet" onclick={() => set(fallback, true)}>Reset to default</Button>
     </div>
-    <span class="quiet">
-      Model default <span class="mono">{fallback}</span>. Any value works, past either end of the slider too.
-      {#if zones}
-        <span class="zone-key" aria-hidden="true"></span> Low-fluency zone: from <span class="mono">{zones.low.from}</span> down and <span class="mono">{zones.high.from}</span> up, a judge model found fewer than half the outputs fluent. It found at least half fluent at <span class="mono">{zones.low.fluent_to}</span> and <span class="mono">{zones.high.fluent_to}</span>; the edge lies in the lighter band between. Text there may still be readable, and the effect still real.
-      {:else}
-        The low-fluency zone isn't measured for this model or op, so nothing is shaded.
-      {/if}
-    </span>
   </div>
 {/snippet}
 
@@ -384,38 +401,43 @@
 {/snippet}
 
 <style>
-  .bar {
-    flex-direction: row;
+  .playground {
+    gap: 24px;
+    max-width: 1180px;
+    width: 100%;
+    margin-inline: auto;
+  }
+  .top,
+  .files {
+    display: flex;
     align-items: center;
+    gap: 12px;
     flex-wrap: wrap;
   }
-  .name {
-    font: inherit;
-    font-size: var(--t-read);
-    font-weight: 600;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
-    color: var(--ink);
-    padding: 4px 6px;
-    min-width: 0;
+  .lead {
+    gap: 20px;
+    padding: 22px 24px;
   }
-  .name:hover,
-  .name:focus {
-    border-color: var(--line-strong);
-    outline: none;
+  .strength {
+    gap: 4px;
+  }
+  .strength .meta {
+    margin-left: auto;
+  }
+  .ops {
+    display: grid;
+    gap: 12px;
+    max-width: 620px;
+  }
+  .mon {
+    margin: 0;
+    color: var(--ink-2);
+  }
+  .folds {
+    border-bottom: 1px solid var(--line);
   }
   .dot {
     color: var(--blue);
-  }
-  .work {
-    display: grid;
-    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
-    gap: var(--gap);
-    align-items: start;
-  }
-  .monitors {
-    grid-column: 1 / -1;
   }
   .label {
     margin: 0;
@@ -564,40 +586,27 @@
     background: color-mix(in srgb, var(--blue) 22%, transparent);
     box-shadow: inset 0 -2px 0 var(--blue);
   }
-  .mon {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .mon p {
-    margin: 0;
-  }
   .uncal {
     color: var(--blue);
   }
   .prompt-row {
     align-items: flex-end;
   }
-  .own {
-    min-width: 240px;
-  }
   .compare {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 14px;
+    gap: 28px;
   }
   .side-card {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 14px 16px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--bg);
+    padding: 2px 0 2px 16px;
+    border-left: 2px solid var(--line);
     min-width: 0;
   }
   .side-card.edited-side {
-    border-color: color-mix(in srgb, var(--blue) 40%, var(--line));
+    border-left-color: var(--blue);
   }
   .side-card.dim .said {
     color: var(--ink-3);
@@ -614,16 +623,7 @@
     box-shadow: inset 0 -2px 0 var(--blue);
     border-radius: 2px;
   }
-  @media (min-width: 1440px) {
-    .work {
-      grid-template-columns: minmax(300px, 360px) minmax(0, 1fr) minmax(280px, 360px);
-    }
-    .monitors {
-      grid-column: auto;
-    }
-  }
   @media (max-width: 900px) {
-    .work,
     .compare {
       grid-template-columns: minmax(0, 1fr);
     }

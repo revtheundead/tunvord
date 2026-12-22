@@ -6,7 +6,7 @@
   import Markdown from "./Markdown.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import Slider from "./ui/Slider.svelte";
-  import Chip from "./ui/Chip.svelte";
+  import Info from "./ui/Info.svelte";
 
   // The demo's Playground: replies an engine gave at fixed slider stops, shown beside the unedited
   // reply. Dragging picks the recorded stop nearest the slider and says which; nothing is
@@ -37,21 +37,15 @@
 </script>
 
 <div class="page recorded-pg">
-  <section class="card intro">
-    <div class="row">
-      <h1 class="grow">Playground, recorded</h1>
-      <Chip glyph="●">recorded on {rec.model}</Chip>
-    </div>
-    <p>
-      An op edits the model's activations while it answers. These replies were recorded from <b>{rec.model}</b> on a laptop CPU on <span class="mono">{date}</span>, one at each marked slider stop, {rec.decoding}. <b>No model runs in this page:</b> moving the slider shows the reply recorded at the nearest stop, and says which.
-    </p>
-    <Segmented label="Op" value={kind} onchange={(v) => (kind = v)} options={rec.ops.map((o) => ({ value: o.kind, label: o.title.split(" · ")[0]! }))} />
-  </section>
+  <div class="top">
+    <h1 class="answer grow">What does <span class="edited-l">{op.title.split(" · ")[1] ?? op.title}</span> do to the reply?</h1>
+    <Segmented label="Op" size="sm" value={kind} onchange={(v) => (kind = v)} options={rec.ops.map((o) => ({ value: o.kind, label: o.title.split(" · ")[0]! }))} />
+  </div>
+  <p class="meta rec"><b>Recorded, no model runs in this page:</b> the slider shows the reply recorded at the nearest stop. <Info about="This recording"><p>An op edits the model's activations while it answers. These replies were recorded from {rec.model} on a laptop CPU on {date}, one at each marked slider stop, {rec.decoding}.</p><p>Greedy decoding, so any difference comes from the op. The first word that differs is marked.</p></Info></p>
 
   {#key op.kind}
     <section class="card op" in:swap aria-label={op.title}>
-      <h2>{op.title}</h2>
-      <p class="meta">It {op.what}. Prompt: <span class="prompt">“{op.prompt}”</span>{#if op.source}{" "}· source: <span class="prompt">“{op.source}”</span>{/if}</p>
+      <p class="ask-line"><span class="meta">Prompt</span> “{op.prompt}”{#if op.source}{" "}<span class="meta">Source</span> “{op.source}”{/if} <Info about="This op"><p>It {op.what}.</p><p>{op.control.unit}{#if op.control.zones}. Hatched: where a judge found fewer than half the outputs fluent.{/if}</p></Info></p>
       <div class="control">
         <Slider
           label={op.control.label}
@@ -70,7 +64,6 @@
           Recorded at
           {#each stops as v, i (v)}<button class="stop mono" class:on={v === shownReply.value} aria-pressed={v === shownReply.value} onclick={() => (values[op.kind] = v)}>{fmt(v)}</button>{i < stops.length - 1 ? " " : ""}{/each}
         </p>
-        <p class="meta">{op.control.unit}{#if op.control.zones}. Hatched: where a judge found fewer than half the outputs fluent.{/if}</p>
       </div>
       <div class="compare">
         <div class="side">
@@ -92,7 +85,6 @@
           {#if diff === null}<p class="meta">The same as the unedited reply.</p>{/if}
         </div>
       </div>
-      <p class="meta">Greedy decoding, so any difference comes from the op. The first word that differs is marked.</p>
     </section>
   {/key}
 </div>
@@ -100,21 +92,23 @@
 <style>
   .recorded-pg {
     display: grid;
-    gap: var(--gap);
+    gap: 16px;
+    max-width: 1180px;
+    width: 100%;
+    margin-inline: auto;
   }
-  h1 {
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .rec,
+  .ask-line {
     margin: 0;
-    font-size: var(--t-hero);
   }
-  h2 {
-    margin: 0 0 4px;
-    font-size: var(--t-title);
-  }
-  .intro p {
-    max-width: 80ch;
-  }
-  .prompt {
-    color: var(--ink);
+  .edited-l {
+    color: var(--blue);
   }
   .control {
     margin: 18px 0;
@@ -157,14 +151,12 @@
     }
   }
   .side {
-    border: 1px solid var(--line);
-    border-radius: var(--radius-card, 10px);
-    padding: 12px 14px;
-    background: var(--bg);
+    border-left: 2px solid var(--line);
+    padding: 2px 0 2px 16px;
     min-height: 140px;
   }
   .side.edited {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    border-left-color: var(--blue);
   }
   .label {
     margin: 0 0 6px;

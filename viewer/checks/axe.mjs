@@ -48,13 +48,20 @@ const NATIVE = 'input[type=checkbox]:not(.sr), input[type=radio]:not(.sr), input
 const failures = [];
 const browser = await chromium.launch();
 try {
-  for (const scheme of ["dark", "light"])
-    for (const [name, hash, wait] of PAGES) {
-      if (name.startsWith("gallery") && !name.endsWith(scheme)) continue;
+  const jobs = ["dark", "light"].flatMap((scheme) => PAGES.filter(([name]) => !name.startsWith("gallery") || name.endsWith(scheme)).map((page) => [scheme, ...page]));
+  // Most of a page's time is waiting for the replay, so four are checked at once.
+  const worker = async () => {
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      const [scheme, name, hash, wait] = job;
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: scheme, reducedMotion: "reduce" });
       const tab = await ctx.newPage();
       await tab.goto(base + hash);
       await tab.waitForTimeout(wait);
+      // Folded sections hide what is in them from axe, so open every one first (a fold can hold another).
+      for (let pass = 0; pass < 2; pass++) {
+        await tab.evaluate(() => document.querySelectorAll('.disclosure > .head[aria-expanded="false"]').forEach((b) => b.click()));
+        await tab.waitForTimeout(150);
+      }
       await tab.addScriptTag({ content: axeSource });
       const result = await tab.evaluate(() =>
         // eslint-disable-next-line no-undef
@@ -68,6 +75,8 @@ try {
       console.log(`${label}: ${result.passes.length} rules pass, ${result.violations.length} fail, ${result.incomplete.length} need review; ${native.length} native controls`);
       await ctx.close();
     }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
 } finally {
   await browser.close();
   server.close();

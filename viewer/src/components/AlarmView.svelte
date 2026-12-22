@@ -6,6 +6,8 @@
   import { shown, type Trace, valueAt } from "../lib/trace";
   import type { MonitorResult, RequestInfo } from "../lib/types";
   import { live } from "../lib/app.svelte";
+  import Disclosure from "./ui/Disclosure.svelte";
+  import Info from "./ui/Info.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import { glide } from "../lib/motion";
 
@@ -40,54 +42,64 @@
       ? "Its threshold was calibrated on held-out harmless prompts for this model file and this way of rendering the prompt."
       : "Its threshold was set by hand in the policy.";
   }
-  const did: Record<string, string> = { flag: "flagged the request", block: "blocked the reply", escalate: "asked the judge", notify: "notified viewers" };
 </script>
 
 {#each fired as m (m.name)}
   {@const terms = causeTerms(m)}
   {@const top = Math.max(...terms.map((t) => Math.abs(t.value)), 1e-6)}
-  <section class="card alarm" aria-label="Alarm: {m.name}">
-    <p class="label">Alarm · {m.name}</p>
-    <p>
-      <b>{m.name}</b> {did[m.action ?? ""] ?? m.action}: score <span class="mono">{m.score?.toFixed(3) ?? "–"}</span>{#if m.threshold !== null}{" against a threshold of "}<span class="mono">{m.threshold.toFixed(3)}</span>{/if}.
+  <section class="alarm" aria-label="Alarm: {m.name}">
+    <p class="why">
+      {#if m.cause_text}Because of <span class="cause">{m.cause_text}</span>{/if}
     </p>
-    <p class="quiet">{calibration(m)}</p>
-    {#if m.cause_text}
-      <p>The cause: <span class="cause">{m.cause_text}</span></p>
-    {/if}
+    <p class="meta score">
+      {m.name} scored <span class="mono">{m.score?.toFixed(2) ?? "–"}</span>{#if m.threshold !== null}{" against a threshold of "}<span class="mono">{m.threshold.toFixed(2)}</span>{/if}.
+      <Info about="This score">
+        <p>{calibration(m)}</p>
+        <p>The score is the mean of each cause token's own term, w·h + b, at layer <span class="mono">L{trace.monitors.find((x) => x.name === m.name)?.layer ?? "?"}</span>. It shows which tokens the probe weighted, not why the model represented them that way.</p>
+      </Info>
+    </p>
     {#if terms.length}
-      <div class="row">
-        <p class="label grow">Each token's term · {order === "contribution" ? "largest first" : "in reading order"}</p>
-        <Segmented label="Order of the terms" size="sm" bind:value={order} options={[{ value: "contribution", label: "By contribution" }, { value: "position", label: "In order" }]} />
-      </div>
-      <ol class="terms">
-        {#each all.has(m.name) ? arranged(terms) : arranged(terms).slice(0, SHOWN) as t, k (t.position)}
-          <li animate:glide>
-            <button class="term" onclick={() => pick(t.position)}>
-              <span class="mono rank">{order === "contribution" ? k + 1 : t.position}</span>
-              <span class="mono tok"><span class="sr">token {t.position}, </span>{shown(t.text)}</span>
-              <span class="bar" style:width="{(Math.abs(t.value) / top) * 100}%" class:neg={t.value < 0}></span>
-              <span class="mono val">{t.value.toFixed(3)}</span>
-            </button>
-          </li>
-        {/each}
-      </ol>
-      {#if terms.length > SHOWN && !all.has(m.name)}
-        <button class="btn small" onclick={() => (all = new Set([...all, m.name]))}>Show all {terms.length} tokens of the cause</button>
-      {/if}
-      <p class="quiet">
-        {order === "contribution" ? "Sorted by term; the number is the rank." : "In reading order; the number is the token's position."} Each token's own term, w·h + b, at layer <span class="mono">L{trace.monitors.find((x) => x.name === m.name)?.layer ?? "?"}</span>. The score is their mean. It shows which tokens the probe weighted, not why the model represented them that way.
-      </p>
+      <Disclosure summary="Which words counted most" >
+        <Segmented label="Order of the terms" size="sm" bind:value={order} options={[{ value: "contribution", label: "Largest first" }, { value: "position", label: "In order" }]} />
+        <ol class="terms">
+          {#each all.has(m.name) ? arranged(terms) : arranged(terms).slice(0, SHOWN) as t, k (t.position)}
+            <li animate:glide>
+              <button class="term" onclick={() => pick(t.position)}>
+                <span class="mono rank" title={order === "contribution" ? "rank" : "the token's position"}>{order === "contribution" ? k + 1 : t.position}</span>
+                <span class="mono tok"><span class="sr">token {t.position}, </span>{shown(t.text)}</span>
+                <span class="bar" style:width="{(Math.abs(t.value) / top) * 100}%" class:neg={t.value < 0}></span>
+                <span class="mono val">{t.value.toFixed(3)}</span>
+              </button>
+            </li>
+          {/each}
+        </ol>
+        {#if terms.length > SHOWN && !all.has(m.name)}
+          <button class="btn small" onclick={() => (all = new Set([...all, m.name]))}>Show all {terms.length} tokens of the cause</button>
+        {/if}
+      </Disclosure>
     {/if}
   </section>
 {/each}
 
 <style>
   .alarm {
-    border-color: var(--flagged);
+    display: grid;
+    gap: 6px;
+    padding-left: 14px;
+    border-left: 3px solid var(--flagged);
+    font-size: var(--t-read);
+    line-height: 1.6;
   }
   .alarm p {
     margin: 0;
+  }
+  /* A long cause is marked in full in the transcript below. */
+  .why {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
   }
   .cause {
     background: color-mix(in srgb, var(--flagged) 24%, transparent);
@@ -96,7 +108,7 @@
   }
   .terms {
     list-style: none;
-    margin: 0;
+    margin: 10px 0;
     padding: 0;
     display: flex;
     flex-direction: column;

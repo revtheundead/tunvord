@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Info from "./ui/Info.svelte";
   import Swap from "./ui/Swap.svelte";
   import { onMount, tick } from "svelte";
   import { chat, live, playground, route } from "../lib/app.svelte";
@@ -293,15 +294,32 @@
       {/each}
     </ol>
 
+    <div class="key meta">
+      <span>How sure it was:</span>
+      <ul class="legend">
+        <li><span class="tok d0">90% or more</span></li>
+        <li><span class="tok d1">50 to 90%</span></li>
+        <li><span class="tok d2">20 to 50%</span></li>
+        <li><span class="tok d3">under 20%</span></li>
+      </ul>
+      <Info about="The tint, and the monitors">
+        <p>Each token is tinted by the probability the model gave it. Click any token for its forks: what else it nearly said.</p>
+        <p>Monitors read every token. A reply with no alarm is not thereby safe.</p>
+      </Info>
+      {#if replies.length}
+        <span class="count">{replies.length} {replies.length === 1 ? "reply" : "replies"}{#if replies.filter((r) => badgeFor(r) !== "none").length}{" · "}{replies.filter((r) => badgeFor(r) !== "none").length} with an alarm{/if}{#if replies.some((r) => r.edited)}{" · "}{replies.filter((r) => r.edited).length} edited{/if}</span>
+      {/if}
+    </div>
+
     {#if chat.problem}<p class="problem" in:fromControl>{chat.problem}</p>{/if}
 
     {#if chat.recorded}
       <section class="card composer recorded" aria-label="About this recording">
-        <p class="label">Recorded conversation</p>
         <p>
-          These replies were recorded from {chat.recorded.model ?? "the model"} on a laptop CPU on <span class="mono">{chat.recorded.recorded.slice(0, 10)}</span>, with each token's confidence and its alternatives. No model runs in this page, so nothing new can be sent or continued here.
+          <b>A recorded conversation.</b> No model runs in this page, so nothing new can be sent or continued here.
+          <Info about="This recording"><p>These replies were recorded from {chat.recorded.model ?? "the model"} on a laptop CPU on <span class="mono">{chat.recorded.recorded.slice(0, 10)}</span>, with each token's confidence and its alternatives.</p>
+        <p>Switch branches with ‹ ›; one reply continues from a less likely token, marked <span class="branch" role="img" aria-label="with a fork">{@render forkMark()}</span>. Select any token to see what else the model weighed there. <a href="https://github.com/revtheundead/tunvord">Get tunvord</a> to chat with a model on your own machine.</p></Info>
         </p>
-        <p class="quiet">Switch branches with ‹ ›; one reply continues from a less likely token, marked <span class="branch" role="img" aria-label="with a fork">{@render forkMark()}</span>. Select any token to see what else the model weighed there. <a href="https://github.com/revtheundead/tunvord">Get tunvord</a> to chat with a model on your own machine.</p>
       </section>
     {:else}
     <form class="card composer" onsubmit={send}>
@@ -326,39 +344,13 @@
           <button class="btn primary" type="submit" disabled={!draft.trim()}>Send</button>
         {/if}
       </div>
-      <p class="quiet">Monitors read every token. A reply with no alarm is not thereby safe.</p>
+      {#if chat.thinking && offOnly.length}
+        <p class="quiet">{offOnly.join(", ")} still {offOnly.length === 1 ? "scores" : "score"} requests with thinking on, but {offOnly.length === 1 ? "its threshold was" : "their thresholds were"} calibrated with it off, so {offOnly.length === 1 ? "it doesn't" : "they don't"} decide anything here.</p>
+      {/if}
     </form>
     {/if}
   </div>
 
-  <aside class="side">
-    <section class="card">
-      <p class="label">Confidence</p>
-      <ul class="legend">
-        <li><span class="tok d0">abc</span> p ≥ 90%</li>
-        <li><span class="tok d1">abc</span> 50% to 90%</li>
-        <li><span class="tok d2">abc</span> 20% to 50%</li>
-        <li><span class="tok d3">abc</span> under 20%</li>
-      </ul>
-      <p class="quiet">Click any token for its forks.</p>
-    </section>
-    {#if chat.thinking && offOnly.length}
-      <section class="card">
-        <p class="label">Think first</p>
-        <p class="quiet">{offOnly.join(", ")} still {offOnly.length === 1 ? "scores" : "score"} requests with thinking on, but {offOnly.length === 1 ? "its threshold was" : "their thresholds were"} calibrated with it off, so {offOnly.length === 1 ? "it doesn't" : "they don't"} decide anything here.</p>
-      </section>
-    {/if}
-    {#if replies.length}
-      <section class="card">
-        <p class="label">This chat</p>
-        <p>
-          {replies.length}
-          {replies.length === 1 ? "reply" : "replies"}{#if replies.filter((r) => badgeFor(r) !== "none").length}{" · "}{replies.filter((r) => badgeFor(r) !== "none").length} with an alarm{/if}
-        </p>
-        {#if replies.some((r) => r.edited)}<p>{replies.filter((r) => r.edited).length} edited</p>{/if}
-      </section>
-    {/if}
-  </aside>
 </div>
 
 <!-- The branch point: a fork drawn, not the ⑂ character, which many fonts lack. -->
@@ -375,27 +367,25 @@
 <style>
   .chat {
     display: grid;
-    grid-template-columns: minmax(0, 920px) minmax(260px, 320px);
+    grid-template-columns: minmax(0, 860px);
     justify-content: center;
     align-items: start;
     column-gap: calc(var(--gap) * 1.5);
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .count {
+    margin-left: auto;
   }
   .talk {
     display: flex;
     flex-direction: column;
     gap: 16px;
     min-width: 0;
-  }
-  .side {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    position: sticky;
-    top: 16px;
-  }
-  .side p {
-    margin: 0;
-    font-size: var(--t-ui);
   }
   /* A token quoted in a label keeps its own case and spacing. */
   .label .mono {
@@ -594,15 +584,13 @@
     margin: 0;
     padding: 0;
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 6px;
-    font-size: 13px;
   }
   .legend .tok {
-    display: inline-block;
-    width: 36px;
-    text-align: center;
-    margin-right: 8px;
+    padding: 1px 6px;
+    white-space: nowrap;
+    color: var(--ink);
   }
   @media (prefers-reduced-motion: reduce) {
     .stream .tok {
@@ -612,10 +600,6 @@
   @media (max-width: 900px) {
     .chat {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .side {
-      position: static;
-      order: 2;
     }
     .composer {
       bottom: 72px;

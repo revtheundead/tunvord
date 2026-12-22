@@ -1,9 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import OpsChip from "./OpsChip.svelte";
-  import Segmented from "./ui/Segmented.svelte";
   import Tooltip from "./ui/Tooltip.svelte";
-  import { applyTheme, focus, go, live, route, TAB_NAMES, TABS, theme, type ThemeChoice } from "../lib/app.svelte";
+  import { applyTheme, live, route, TAB_NAMES, TABS, theme, type ThemeChoice } from "../lib/app.svelte";
 
   const engine = $derived(live.engine);
   const next: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
@@ -26,12 +25,6 @@
     ro.observe(nav);
     return () => ro.disconnect();
   });
-
-  const following = $derived<"follow" | "pinned">(focus.pinned === null ? "follow" : "pinned");
-  function setFocus(v: "follow" | "pinned"): void {
-    if (v === "follow") focus.pinned = null;
-    else if (focus.pinned) go("requests", focus.pinned);
-  }
 
   const pill = $derived.by(() => {
     switch (live.connection) {
@@ -70,17 +63,6 @@
     </nav>
     <div class="controls">
       <OpsChip />
-      <span class="focus">
-        <Segmented
-          label="Request focus"
-          size="sm"
-          value={following}
-          options={[
-            { value: "follow", label: "Following newest" },
-            { value: "pinned", label: "Pinned", disabled: focus.pinned === null },
-          ]}
-          onchange={setFocus} />
-      </span>
       <span class="pill {pill.cls}" role="status" aria-label={pill.label} title={pill.label}>
         <span class="dot" aria-hidden="true"></span>{#key pill.text}<span class="word-swap">{pill.text}</span>{/key}{#if "seconds" in pill}&nbsp;<span class="mono">{pill.seconds} s</span>{/if}
       </span>
@@ -246,9 +228,6 @@
       grid-template-columns: auto minmax(0, 1fr) auto;
     }
     .engine,
-    .focus {
-      display: none;
-    }
     .tab {
       padding: 0 10px;
     }

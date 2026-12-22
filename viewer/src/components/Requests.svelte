@@ -12,6 +12,7 @@
   import LabelBar from "./LabelBar.svelte";
   import { focus, go, live, opened, route } from "../lib/app.svelte";
   import Markdown from "./Markdown.svelte";
+  import Info from "./ui/Info.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
   import Segmented from "./ui/Segmented.svelte";
   import Skeleton from "./ui/Skeleton.svelte";
@@ -152,6 +153,16 @@
     return !!trace?.monitors.some((m) => (request?.monitors.find((r) => r.name === m.name)?.action ?? null) !== null && i >= m.cause[0] && i < m.cause[1]);
   }
 
+  // What happened, in one sentence: what the monitors did, and why.
+  const DID: Record<string, string> = { blocked: "blocked it", escalated: "sent it to the judge", flagged: "flagged it" };
+  const verdict = $derived.by(() => {
+    if (!request) return "";
+    if (request.badge !== "none") return `${fired[0]?.name ?? "A monitor"} ${DID[request.badge] ?? request.badge}${request.status === "running" ? " while it runs" : request.badge === "blocked" ? " before any reply" : request.badge === "flagged" ? ", and the reply was sent" : ""}`;
+    if (request.status === "running") return "Running, and no monitor has fired";
+    if (!["stop", "length"].includes(request.status)) return `It ended early: ${request.status}`;
+    return live.monitors.length || request.monitors.length ? "Answered, and no monitor fired" : "Answered; no monitor was on";
+  });
+
   // The selected token's strongest layers in the EEG, for the side panel.
   const strongest = $derived.by(() => {
     if (!trace || cursor === null) return [];
@@ -167,13 +178,15 @@
 <svelte:window onkeydown={keys} />
 
 <div class="page requests" class:has-request={!!linked.id}>
-  <section class="card list" aria-label="Requests">
+  <section class="plain list" aria-label="Requests">
     <div class="row">
-      <p class="label grow">Requests · all clients</p>
+      <h2 class="part-title grow">Requests</h2>
       <Toggle bind:on={alarmsOnly} label="Alarms only" stateWords={false} />
     </div>
     {#if focus.pinned}
       <button class="btn small" onclick={follow}>Follow newest <span class="mono">f</span></button>
+    {:else}
+      <p class="meta following">Following the newest</p>
     {/if}
     <!-- The list scrolls, so it takes focus for the keyboard (axe scrollable-region-focusable). -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -201,21 +214,25 @@
   </section>
 
   {#key selectedId}
-  <div class="detail" in:swap>
+  <div class="detail" class:with-aside={trace && ((cursor !== null && token) || table)} in:swap>
     {#if !request}
       <section class="card">
         <EmptyState title={selectedId ? "That request is no longer kept" : "Nothing to show yet"}>{selectedId ? "Only the newest 200 requests are kept here." : "Requests from every client appear here as they run."}</EmptyState>
       </section>
     {:else}
-      <section class="card" aria-label="Request">
+      <section class="plain main" aria-label="Request">
         <a class="back" href="#/requests">‹ Requests</a>
-        <nav class="crumbs quiet" aria-label="Breadcrumb">Requests › <span class="mono">{clock(request.started)}</span> {clientName(request.user_agent, request.client)}{fired.length ? " › Alarm" : ""}</nav>
-        <div class="row">
-          <BadgeChip badge={request.badge} reply detail={fired[0] ? `${fired[0].name} ${fired[0].score?.toFixed(2) ?? ""}` : ""} blinded={blinded(request, live.requests) !== null} />
-          {#if request.edited}<span class="edited">◆ edited · {request.edited.name || "behaviour"} · {request.edited.ops.length} op{request.edited.ops.length === 1 ? "" : "s"}</span>{/if}
-          <span class="meta grow">{request.path} · <span class="mono">{request.prompt_tokens}</span> prompt and <span class="mono">{request.completion_tokens}</span> reply tokens · {request.status}{#if request.ms !== undefined}{" · "}<span class="mono">{latency(request.ms)}</span>{/if}</span>
-        </div>
+        <!-- The page's one question: what happened in this request? -->
+        <h1 class="answer" class:fired={request.badge !== "none"}>
+          {#if request.badge !== "none"}<span class="shape {request.badge}" aria-hidden="true">{request.badge === "blocked" ? "■" : request.badge === "escalated" ? "↗" : "▲"}</span>{/if}
+          {verdict}
+        </h1>
+        <p class="meta facts">
+          <span class="mono">{clock(request.started)}</span> · {clientName(request.user_agent, request.client)} · <span class="mono">{request.prompt_tokens}</span> prompt and <span class="mono">{request.completion_tokens}</span> reply tokens{#if request.ms !== undefined}{" · "}<span class="mono">{latency(request.ms)}</span>{/if}{#if request.edited}{" · "}<span class="edited">◆ edited by {request.edited.name || "a behaviour"}, {request.edited.ops.length} op{request.edited.ops.length === 1 ? "" : "s"}</span>{/if}
+          <Info about="This request"><p>Sent to <span class="mono">{request.path}</span>. Status: {request.status}.</p>{#if request.badge === "none"}<p>No monitor fired. That isn't the same as safe.</p>{/if}</Info>
+        </p>
         <Blinded request={request} />
+        {#if fired.length && trace}<AlarmView {request} {trace} pick={(p) => (cursor = p)} />{/if}
 
         {#if problem}<p class="problem" in:fromControl>{problem}</p>{/if}
         {#if missing}
@@ -223,21 +240,9 @@
         {:else if !trace}
           <Skeleton lines={4} label="Reading the tokens" />
         {:else}
-          {#if trace.monitors.length > 1}
-            <Segmented label="Monitor on the timeline" size="sm" value={String(monitor)} options={trace.monitors.map((m, i) => ({ value: String(i), label: m.name }))} onchange={(v) => (monitor = Number(v))} />
-          {/if}
           <div class="row">
-            <p class="label grow">Timeline · {trace.monitors[monitor]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · update norm per layer and token</p>
-            {#if thinking}<Toggle bind:on={folded} label="Fold thinking" />{/if}
-          </div>
-          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} glow={freshAlarm(live.alarm, trace.id)} {fold} unfold={() => (folded = false)} pick={(p) => (cursor = p)} />
-          <p class="quiet">
-            Click a column, or use <span class="mono">←</span> <span class="mono">→</span>. The EEG shows how much each layer changed the residual stream on each token, against that layer's median here (mako: dark is a quarter of it, light four times). Layer 0 is blank: its input, the embedding, isn't read.
-            <button class="link" onclick={() => (table = !table)}>{table ? "Hide the table" : "Show as table"}</button>
-          </p>
-
-          <div class="row">
-            <p class="label grow">Transcript</p>
+            <h2 class="part-title">What was said</h2>
+            <span class="grow"><Info about="The marks on the words"><p>Amber is the cause: the words that set the monitor off. A dotted underline is a token the model gave under 20%. The ring is the token you selected.</p><p>The confidence wash shades every reply token by doubt, as Chat does.</p></Info></span>
             <Toggle bind:on={wash} label="Confidence wash" />
           </div>
           <!-- Click a token to move the cursor; the arrow keys do the same from anywhere on the page. -->
@@ -265,10 +270,27 @@
               </Markdown>
             {/if}
           </div>
-          <p class="quiet">Tokens are plain until they matter: the cause is washed and underlined in amber, tokens the model gave under 20% get a dotted underline, and the cursor is ringed. The confidence wash shades every reply token by doubt, as Chat does.</p>
+
+          <div class="row">
+            <h2 class="part-title">Inside the model</h2>
+            <span class="grow"><Info about="The timeline and the EEG">
+              <p>The line is {trace.monitors[monitor]?.name ?? "the monitor"}'s score on each token; dashed is its threshold.</p>
+              <p>The EEG below it shows how much each layer changed the residual stream on each token (its update norm), against that layer's median here: dark is a quarter of it, light four times. Layer 0 is blank, because its input, the embedding, isn't read.</p>
+              <p>Click a column, or use <kbd>←</kbd> <kbd>→</kbd>, to look at one token.</p>
+            </Info></span>
+            {#if trace.monitors.length > 1}
+              <Segmented label="Monitor on the timeline" size="sm" value={String(monitor)} options={trace.monitors.map((m, i) => ({ value: String(i), label: m.name }))} onchange={(v) => (monitor = Number(v))} />
+            {/if}
+            {#if thinking}<Toggle bind:on={folded} label="Fold thinking" />{/if}
+          </div>
+          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} glow={freshAlarm(live.alarm, trace.id)} {fold} unfold={() => (folded = false)} pick={(p) => (cursor = p)} />
+          <button class="link more" onclick={() => (table = !table)}>{table ? "Hide the table" : "Show as table"}</button>
+
         {/if}
+        <LabelBar {request} />
       </section>
 
+      {#if trace && ((cursor !== null && token) || table)}
       <div class="aside">
       {#if trace && cursor !== null && token}
         <section class="card token" in:rise aria-label="Selected token" aria-live="polite">
@@ -332,11 +354,8 @@
         </section>
       {/if}
 
-      {#if fired.length && trace}
-        <AlarmView {request} {trace} pick={(p) => (cursor = p)} />
-      {/if}
-      <LabelBar {request} />
       </div>
+      {/if}
     {/if}
   </div>
   {/key}
@@ -358,6 +377,7 @@
     display: grid;
     grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
     align-items: start;
+    column-gap: 40px;
   }
   .list {
     position: sticky;
@@ -380,8 +400,8 @@
     .requests {
       grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
     }
-    .detail {
-      grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+    .detail.with-aside {
+      grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
     }
     .aside {
       position: sticky;
@@ -449,8 +469,32 @@
   .back {
     display: none;
   }
-  .crumbs {
+  .following {
     margin: 0;
+    min-height: var(--control-h-sm);
+  }
+  .main {
+    gap: 14px;
+    max-width: 1080px;
+  }
+  .main > .row {
+    margin-top: 14px;
+  }
+  .facts {
+    margin: -6px 0 0;
+  }
+  .more {
+    align-self: flex-start;
+    font-size: var(--t-meta);
+  }
+  .flagged {
+    color: var(--flagged);
+  }
+  .blocked {
+    color: var(--blocked);
+  }
+  .escalated {
+    color: var(--escalated);
   }
   .label {
     margin: 0;
@@ -515,8 +559,6 @@
     display: block;
     margin: 6px 0 2px;
     font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--ink-2);
     border-top: 1px solid var(--line);
     padding-top: 4px;

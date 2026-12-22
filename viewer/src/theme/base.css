@@ -105,12 +105,32 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 .label {
-  font-size: var(--t-label);
-  line-height: 16px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  font-size: var(--t-meta);
+  line-height: 18px;
   color: var(--ink-2);
   font-weight: 500;
+}
+/* The answer to the screen's one question, in a sentence: the largest thing on it. */
+:where(.answer) {
+  margin: 0;
+  font-size: var(--t-hero);
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+/* A part of a page set apart by space alone; .card is for the one thing that needs an edge. */
+:where(.plain) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+:where(h2.part-title) {
+  margin: 0;
+  font-size: var(--t-read);
+  line-height: 24px;
+  font-weight: 600;
 }
 .sr {
   position: absolute;
@@ -362,10 +382,8 @@ a:hover {
   position: sticky;
   top: 0;
   background: var(--surface);
-  font-size: var(--t-label);
+  font-size: var(--t-meta);
   font-weight: 500;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--ink-2);
   height: 32px;
   z-index: 1;
