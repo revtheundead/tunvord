@@ -50,7 +50,7 @@ TEST(Sha256, FilesHashLikeTheirBytes) {
     EXPECT_FALSE(tunvord::server::sha256_file(path));  // gone now
 }
 
-// The sample digest's known answer, the same as python/tests/test_scan_models.py's: bytes i % 251
+// The sample digest's known answer, the same as a Python implementation gives: bytes i % 251
 // over 5 MiB and 123 bytes, more than the whole-file limit, so the digest samples it.
 TEST(Sha256, TheSampleDigestMatchesTheScannersKnownAnswer) {
     const auto path = std::filesystem::temp_directory_path() / "tunvord-sample-test.bin";

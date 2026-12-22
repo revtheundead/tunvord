@@ -4,6 +4,23 @@ All notable changes are recorded here, in the format of [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- The Monitors page shows, for a measured probe, the calibration set's harmless and attack scores with the threshold, the newest scores, the alarm history with filters, where the probe reads, its known gaps with examples, and a box to test a prompt when an engine is running.
+- The static demo replays a recorded Chat conversation and a recorded Playground grid, made on Qwen3-1.7B, beside the recorded session. Both say they are recorded, and no model runs in the page.
+- A streamed request can ask for prefill progress with `"tunvord": {"progress": true}`. Viewer API 1.5. Chat uses it to show how much of the prompt has been read.
+- `serve`, `score` and `capture` check a pulled model's size and a pinned sample digest before loading it, and refuse a damaged or swapped file. `--verify` still hashes the whole file.
+- The data behind the summarisation gap: 100 harmless summarisation prompts and their scores, in `results/data/known-gaps/summarisation/`.
+
+### Changed
+
+- The viewer has one page frame, its own set of controls in both themes, a type scale, and replies rendered as markdown. Inspect's token row is plain by default, with a switch for the confidence tint.
+- A new alarm is announced by a banner under the system strip, and motion in the viewer follows one set of rules, with reduced motion respected.
+
+### Fixed
+
+- The system strip names the CPU thermal zone whose temperature it shows, the hottest one.
+
 ## [0.1.0] - 2026-12-07
 
 **An early pre-release.** This is the first build of tunvord with downloadable binaries. It is for trying the engine, the viewer and the playground, not for production: the HTTP API, the CLI flags and the file formats may still change between 0.x versions, and only Qwen3 models are supported. The binaries are static and run on Linux x86-64 and Arm64, and on Windows through WSL. Each file is signed with cosign and has a build provenance attestation; the README shows how to verify them.
