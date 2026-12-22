@@ -110,9 +110,11 @@ export function slide(_node: Element, { from = "top", distance = 12, duration = 
 }
 
 // List moves (FLIP): persisting items glide to their new place, standard, ease-out. Reduced
-// motion: instant.
+// motion: instant. So is a move no one can see: a long list moves every row for each arrival, and
+// each row that starts animating makes the browser lay the page out again.
 export function glide(node: Element, fromTo: { from: DOMRect; to: DOMRect }, { delay = 0 }: { delay?: number } = {}): AnimationConfig {
-  if (reduced()) return { duration: 0 };
+  const seen = (r: DOMRect) => r.bottom > 0 && r.top < innerHeight;
+  if (reduced() || (!seen(fromTo.from) && !seen(fromTo.to))) return { duration: 0 };
   return flip(node, fromTo, { duration: STANDARD, easing: easeOut, delay });
 }
 

@@ -59,8 +59,11 @@
 
   function sized(c: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {
     const dpr = window.devicePixelRatio || 1;
-    c.width = Math.round(w * dpr);
-    c.height = Math.round(h * dpr);
+    // Setting a canvas's size, even to the same value, throws its pixels away and allocates new
+    // ones. Both callers clear it before drawing.
+    const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
+    if (c.width !== pw) c.width = pw;
+    if (c.height !== ph) c.height = ph;
     c.style.width = `${w}px`;
     c.style.height = `${h}px`;
     const g = c.getContext("2d");
@@ -153,12 +156,34 @@
     return easeOut(Math.min(1, (now - arrival.start) / QUICK));
   }
 
+  // The EEG at one pixel a cell. While columns glide only their places change, so each frame
+  // stretches this picture's columns instead of filling thousands of cells again.
+  let picture: { of: typeof cells; canvas: HTMLCanvasElement } | null = null;
+  function cellPicture(): HTMLCanvasElement {
+    if (picture?.of === cells) return picture.canvas;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, cells.length);
+    canvas.height = trace.layers;
+    const g = canvas.getContext("2d");
+    cells.forEach((column, p) =>
+      column.forEach((v, l) => {
+        if (!g || v === null || v === undefined) return;
+        g.fillStyle = LUT[Math.round(v * 255)] ?? LUT[0]!;
+        g.fillRect(p, trace.layers - 1 - l, 1, 1);
+      }),
+    );
+    picture = { of: cells, canvas };
+    return canvas;
+  }
+
   function draw(now: number = performance.now()): void {
     lastDraw = now;
     const shown = revealed(now);
     const x = places(now);
     drawn = x;
     const w = x[count] ?? 0;
+    // While columns glide the canvases keep the wider of the two widths, so no frame resizes them.
+    const across = move ? Math.max(move.from[count] ?? 0, edges[count] ?? 0) : w;
     const arrived = x[Math.min(arrival.from, count)] ?? 0;
     const limit = arrived + (w - arrived) * shown;
     // A span of columns, never thinner than a line: a cause inside the fold still shows.
@@ -171,9 +196,9 @@
     const prompt = trace.prompt_tokens;
 
     if (timeline) {
-      const g = sized(timeline, w, TIMELINE);
+      const g = sized(timeline, across, TIMELINE);
       if (g) {
-        g.clearRect(0, 0, w, TIMELINE);
+        g.clearRect(0, 0, across, TIMELINE);
         if (m) {
           const vals = m.values;
           const lo = Math.min(...vals, m.threshold ?? Infinity, 0);
@@ -239,13 +264,18 @@
 
     if (eeg) {
       const h = trace.layers * row;
-      const g = sized(eeg, w, h);
+      const g = sized(eeg, across, h);
       if (g) {
-        g.clearRect(0, 0, w, h);
+        g.clearRect(0, 0, across, h);
+        g.imageSmoothingEnabled = false;
         for (let p = 0; p < cells.length; p++) {
           const left = x[p]!;
           if (left >= limit) break;
-          if (folded(p) && !move) continue;
+          if (move) {
+            g.drawImage(cellPicture(), p, 0, 1, trace.layers, left, 0, Math.min(x[p + 1]! - left, limit - left), h);
+            continue;
+          }
+          if (folded(p)) continue;
           const r = cells[p] ?? [];
           for (let l = 0; l < trace.layers; l++) {
             const v = r[l];
