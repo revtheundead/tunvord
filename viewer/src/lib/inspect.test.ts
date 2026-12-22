@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { doubt, eegCells, isSpecial, probability, step, valueAt } from "./inspect";
+import { columnAt, columnEdges, doubt, eegCells, FOLD_WIDTH, isSpecial, probability, step, stepOver, thinkingSpan, type TraceToken, valueAt } from "./inspect";
 
 describe("eegCells", () => {
   it("scales each layer by its own median, on a log scale", () => {
@@ -45,5 +45,36 @@ describe("tokens", () => {
     expect(step(4, 1, 5)).toBe(4);
     expect(step(0, -1, 5)).toBe(0);
     expect(step(2, 1, 0)).toBeNull();
+  });
+});
+
+describe("the thinking fold", () => {
+  const tokens = (["prompt", "prompt", "thinking", "thinking", "thinking", "answer"] as const).map((segment): TraceToken => ({ text: "x", segment }));
+  it("finds the thinking tokens", () => {
+    expect(thinkingSpan(tokens)).toEqual([2, 5]);
+    expect(thinkingSpan(tokens.slice(0, 2))).toBeNull();
+    expect(thinkingSpan(tokens.slice(0, 4))).toEqual([2, 4]); // still thinking
+  });
+  it("gives the fold one column and the rest the room it frees", () => {
+    expect(columnEdges(6, 60, 4, null)).toEqual([0, 10, 20, 30, 40, 50, 60]);
+    const edges = columnEdges(6, 104, 4, [2, 5]);
+    expect(edges[2]).toBe(40);
+    expect(edges[5]).toBeCloseTo(40 + FOLD_WIDTH);
+    expect(edges[6]).toBeCloseTo(104);
+    expect(columnEdges(100, 60, 4, null)[100]).toBe(400); // least width: the strip scrolls
+  });
+  it("finds the column under the pointer", () => {
+    const edges = [0, 10, 20, 24];
+    expect(columnAt(edges, 0)).toBe(0);
+    expect(columnAt(edges, 10)).toBe(1);
+    expect(columnAt(edges, 23.9)).toBe(2);
+    expect(columnAt(edges, 24)).toBeNull();
+    expect(columnAt(edges, -1)).toBeNull();
+  });
+  it("steps the cursor over a closed fold", () => {
+    expect(stepOver(1, 1, 6, [2, 5])).toBe(5);
+    expect(stepOver(5, -1, 6, [2, 5])).toBe(1);
+    expect(stepOver(1, 1, 5, [2, 5])).toBe(1); // the reply is all thinking so far
+    expect(stepOver(1, 1, 6, null)).toBe(2);
   });
 });

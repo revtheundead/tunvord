@@ -3,10 +3,11 @@
   // strip, so the two always line up. Canvas for the cells (DOM for every label), redrawn at most
   // once a frame. Click a column to move the token cursor.
   import mako from "../theme/mako.json";
-  import { eegCells, type Trace, valueAt } from "../lib/inspect";
-  import { easeOut, QUICK, reduced, SLOW, STANDARD } from "../lib/motion";
+  import { columnAt, columnEdges, eegCells, FOLD_WIDTH, type Span, type Trace, valueAt } from "../lib/inspect";
+  import { easeOut, leave, QUICK, reduced, SLOW, STANDARD, swap } from "../lib/motion";
 
   // compact: Overview's small version, which fits the width and is shorter.
+  // fold: the thinking tokens, when they are folded into one labelled column; unfold opens them.
   let {
     trace,
     cursor,
@@ -15,7 +16,9 @@
     compact = false,
     layer = null,
     glow = false,
-  }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void; compact?: boolean; layer?: number | null; glow?: boolean } = $props();
+    fold = null,
+    unfold,
+  }: { trace: Trace; cursor: number | null; monitor: number; pick: (position: number) => void; compact?: boolean; layer?: number | null; glow?: boolean; fold?: Span | null; unfold?: () => void } = $props();
 
   const LUT: string[] = Array.from({ length: 256 }, (_, i) => "#" + mako.hex.slice(i * 6, i * 6 + 6));
   const TIMELINE = $derived(compact ? 40 : 72);
@@ -26,7 +29,8 @@
   let eeg = $state<HTMLCanvasElement | null>(null);
 
   const count = $derived(trace.tokens.length);
-  const col = $derived(Math.max(compact ? 2 : 4, Math.floor(width / Math.max(1, count))));
+  // Where each column starts and ends once everything has settled; `drawn` is where they are now.
+  const edges = $derived(columnEdges(count, width, compact ? 2 : 4, fold));
   const row = $derived(compact ? 2 : width < 500 ? 4 : 6);
   const cells = $derived(eegCells(trace.update_norm, trace.layers));
   const m = $derived(trace.monitors[monitor] ?? null);
@@ -70,9 +74,35 @@
   let shownCount = 0;
   let arrival = { from: 0, start: 0 };
   let frame = 0;
+  // Folding or unfolding: every column glides from its old place to its new one. Only places
+  // move; a cell keeps its own colour throughout.
+  let drawn: number[] = [];
+  let move: { from: number[]; start: number } | null = null;
+  let foldKey: string | null = null;
+  $effect(() => {
+    const key = `${trace.id} ${fold ? "folded" : ""}`;
+    if (foldKey !== null && key !== foldKey && key.split(" ")[0] === foldKey.split(" ")[0] && !reduced() && drawn.length === edges.length) {
+      move = { from: drawn, start: performance.now() };
+    }
+    foldKey = key;
+  });
+  function places(now: number): number[] {
+    if (!move || move.from.length !== edges.length) {
+      move = null;
+      return edges;
+    }
+    const t = (now - move.start) / STANDARD;
+    if (t >= 1) {
+      move = null;
+      return edges;
+    }
+    const k = easeOut(Math.max(0, t));
+    const from = move.from;
+    return edges.map((x, i) => from[i]! + (x - from[i]!) * k);
+  }
   $effect(() => {
     // Read everything drawn, so the effect reruns when any of it changes.
-    const deps = [trace, cursor, col, row, cells, m, timeline, eeg, layer];
+    const deps = [trace, cursor, edges, row, cells, m, timeline, eeg, layer];
     void deps;
     if (trace.id !== shownFor) {
       shownFor = trace.id;
@@ -104,6 +134,9 @@
     if (glow && trace.id !== glowFor && !reduced()) {
       glowFor = trace.id;
       glowStart = performance.now() + STANDARD;
+      // The alarm can land on a request already drawn, when nothing else asks for a frame.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(draw);
     }
   });
   function glowAlpha(now: number): number {
@@ -123,8 +156,14 @@
   function draw(now: number = performance.now()): void {
     lastDraw = now;
     const shown = revealed(now);
-    const limit = arrival.from * col + (count - arrival.from) * col * shown;
-    const w = col * count;
+    const x = places(now);
+    drawn = x;
+    const w = x[count] ?? 0;
+    const arrived = x[Math.min(arrival.from, count)] ?? 0;
+    const limit = arrived + (w - arrived) * shown;
+    // A span of columns, never thinner than a line: a cause inside the fold still shows.
+    const span = (a: number, b: number): [number, number] => [x[a] ?? 0, Math.max(2, (x[b] ?? w) - (x[a] ?? 0))];
+    const folded = (p: number) => !!fold && p >= fold[0] && p < fold[1];
     const line = css("--line");
     const ink3 = css("--ink-3");
     const flagged = css("--flagged");
@@ -143,7 +182,8 @@
           // The cause window, as an amber wash behind the line.
           g.fillStyle = flagged;
           g.globalAlpha = 0.18;
-          g.fillRect(m.cause[0] * col, 0, (m.cause[1] - m.cause[0]) * col, TIMELINE);
+          const [cx, cw] = span(m.cause[0], m.cause[1]);
+          g.fillRect(cx, 0, cw, TIMELINE);
           const a = glowAlpha(now);
           if (a > 0) {
             g.globalAlpha = a;
@@ -151,7 +191,7 @@
             g.lineWidth = 2;
             g.shadowColor = flagged;
             g.shadowBlur = 12;
-            g.strokeRect(m.cause[0] * col + 1, 1, (m.cause[1] - m.cause[0]) * col - 2, TIMELINE - 2);
+            g.strokeRect(cx + 1, 1, Math.max(1, cw - 2), TIMELINE - 2);
             g.shadowBlur = 0;
             g.lineWidth = 1;
           }
@@ -175,13 +215,14 @@
           let started = false;
           for (let p = 0; p < count; p++) {
             const v = valueAt(m, p);
-            if (v === null) {
+            // No line across a closed fold: its values are behind the label.
+            if (v === null || (folded(p) && !move)) {
               started = false;
               continue;
             }
-            const x = p * col + col / 2;
-            if (!started) g.moveTo(x, y(v));
-            else g.lineTo(x, y(v));
+            const at = (x[p]! + x[p + 1]!) / 2;
+            if (!started) g.moveTo(at, y(v));
+            else g.lineTo(at, y(v));
             started = true;
           }
           g.stroke();
@@ -190,8 +231,8 @@
         }
         g.strokeStyle = line;
         g.beginPath();
-        g.moveTo(prompt * col + 0.5, 0);
-        g.lineTo(prompt * col + 0.5, TIMELINE);
+        g.moveTo((x[prompt] ?? w) + 0.5, 0);
+        g.lineTo((x[prompt] ?? w) + 0.5, TIMELINE);
         g.stroke();
       }
     }
@@ -202,20 +243,22 @@
       if (g) {
         g.clearRect(0, 0, w, h);
         for (let p = 0; p < cells.length; p++) {
-          if (p * col >= limit) break;
+          const left = x[p]!;
+          if (left >= limit) break;
+          if (folded(p) && !move) continue;
           const r = cells[p] ?? [];
           for (let l = 0; l < trace.layers; l++) {
             const v = r[l];
             if (v === null || v === undefined) continue;
             g.fillStyle = LUT[Math.round(v * 255)] ?? LUT[0]!;
             // Layer 0 at the bottom, as in the model: input below, output above.
-            g.fillRect(p * col, (trace.layers - 1 - l) * row, Math.min(col, limit - p * col), row);
+            g.fillRect(left, (trace.layers - 1 - l) * row, Math.min(x[p + 1]! - left, limit - left), row);
           }
         }
         g.strokeStyle = line;
         g.beginPath();
-        g.moveTo(prompt * col + 0.5, 0);
-        g.lineTo(prompt * col + 0.5, h);
+        g.moveTo((x[prompt] ?? w) + 0.5, 0);
+        g.lineTo((x[prompt] ?? w) + 0.5, h);
         g.stroke();
         // A linked layer (a monitor's read site) is outlined across the whole request.
         if (layer !== null && layer >= 0 && layer < trace.layers) {
@@ -233,24 +276,25 @@
       if (!g) continue;
       g.strokeStyle = focusColour;
       g.lineWidth = 2;
-      g.strokeRect(cursor * col + 1, 1, col - 2, c.height / (window.devicePixelRatio || 1) - 2);
+      const [cx, cw] = folded(cursor) && fold ? span(fold[0], fold[1]) : span(cursor, cursor + 1);
+      g.strokeRect(cx + 1, 1, Math.max(1, cw - 2), c.height / (window.devicePixelRatio || 1) - 2);
       g.lineWidth = 1;
     }
-    if (shown < 1 || glowing(now)) frame = requestAnimationFrame(draw);
+    if (shown < 1 || move || glowing(now)) frame = requestAnimationFrame(draw);
   }
 
   function clicked(e: MouseEvent): void {
     const target = e.currentTarget as HTMLCanvasElement;
     const x = e.clientX - target.getBoundingClientRect().left;
-    const p = Math.floor(x / col);
-    if (p >= 0 && p < count) pick(p);
+    const p = columnAt(edges, x);
+    if (p !== null) pick(p);
   }
 
   // Keep the cursor's column in view.
   $effect(() => {
     if (!strip || cursor === null) return;
-    const x = cursor * col;
-    if (x < strip.scrollLeft || x + col > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = Math.max(0, x - strip.clientWidth / 2);
+    const x = edges[cursor] ?? 0;
+    if (x < strip.scrollLeft || (edges[cursor + 1] ?? x) > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = Math.max(0, x - strip.clientWidth / 2);
   });
 </script>
 
@@ -265,6 +309,18 @@
     <!-- The canvases are pictures of the numbers that "Show as table" lists; the keyboard moves the cursor with the arrow keys. -->
     <canvas bind:this={timeline} onclick={clicked} aria-hidden="true"></canvas>
     <canvas bind:this={eeg} onclick={clicked} aria-hidden="true"></canvas>
+    {#if fold}
+      <button
+        type="button"
+        class="fold"
+        class:holds={cursor !== null && cursor >= fold[0] && cursor < fold[1]}
+        style:left="{edges[fold[0]]}px"
+        style:width="{FOLD_WIDTH}px"
+        in:swap={{ delay: reduced() ? 0 : STANDARD - QUICK }}
+        out:leave
+        aria-label="Thinking, {fold[1] - fold[0]} tokens, folded. Show them on the axis."
+        onclick={unfold}><span>thinking · {fold[1] - fold[0]}</span></button>
+    {/if}
   </div>
 </div>
 
@@ -305,6 +361,7 @@
     font-weight: 500;
   }
   .strip {
+    position: relative;
     overflow-x: auto;
     display: flex;
     flex-direction: column;
@@ -312,6 +369,35 @@
   }
   .strip:focus-visible {
     outline: 2px solid var(--focus);
+  }
+  /* The folded thinking tokens: one labelled column over both canvases. */
+  .fold {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border: 1px dashed var(--teal);
+    border-radius: 2px;
+    background: var(--surface);
+    color: var(--teal);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .fold span {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    white-space: nowrap;
+  }
+  .fold:hover {
+    background: var(--raised);
+  }
+  .fold.holds,
+  .fold:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
   canvas {
     display: block;

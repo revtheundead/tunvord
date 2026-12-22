@@ -118,17 +118,27 @@ export function glide(node: Element, fromTo: { from: DOMRect; to: DOMRect }, { d
 
 // Where the last press happened, so an element that a press brings into being (the ops chip)
 // can come from the control that caused it. Recorded by a capture listener; stale after 600 ms.
-const press = { x: 0, y: 0, at: -1e9 };
+const press = { x: 0, y: 0, at: -1e9, named: false };
+function pressed(el: Element, named: boolean): void {
+  const r = el.getBoundingClientRect();
+  press.x = r.left + r.width / 2;
+  press.y = r.top + r.height / 2;
+  press.at = performance.now();
+  press.named = named;
+}
+
+// Names the element that the next arrival comes from, when a press alone doesn't: a message leaves
+// the box it was typed in, whether it was sent with the button or with Enter.
+export function depart(el: Element | null | undefined): void {
+  if (el) pressed(el, true);
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener(
     "click",
     (e) => {
       const el = (e.target as Element | null)?.closest("button, [role=switch], [role=radio], label, input");
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      press.x = r.left + r.width / 2;
-      press.y = r.top + r.height / 2;
-      press.at = performance.now();
+      if (el) pressed(el, false);
     },
     true,
   );
@@ -136,15 +146,91 @@ if (typeof window !== "undefined") {
 
 // An element arriving from the control that was just pressed: it travels from there and
 // settles, standard, ease-out. With no recent press it rises in as usual. Reduced motion: instant.
-export function origin(node: Element): TransitionConfig {
+// `named`: only from an element given to depart(). `part` is the piece of the node to line up.
+export function origin(node: Element, { named = false, part }: { named?: boolean; part?: string } = {}): TransitionConfig {
   if (reduced()) return { duration: 0 };
-  if (performance.now() - press.at > 600) return rise(node);
-  const r = node.getBoundingClientRect();
+  if (performance.now() - press.at > 600 || (named && !press.named)) return rise(node);
+  const r = ((part && node.querySelector(part)) || node).getBoundingClientRect();
   const dx = press.x - (r.left + r.width / 2);
   const dy = press.y - (r.top + r.height / 2);
   return {
     duration: STANDARD,
     easing: easeOut,
     css: (t, u) => `opacity: ${Math.min(1, t * 2)}; transform: translate(${u * dx}px, ${u * dy}px) scale(${0.85 + 0.15 * t})`,
+  };
+}
+
+// An error arriving from the control that caused it: 4 px from that control's direction, quick, no
+// shake. A reply can take seconds to fail, so the last control pressed counts whatever its age.
+export function fromControl(node: Element): TransitionConfig {
+  if (reduced()) return { duration: 0 };
+  if (press.at < 0) return rise(node);
+  const r = node.getBoundingClientRect();
+  const dx = press.x - (r.left + r.width / 2);
+  const dy = press.y - (r.top + r.height / 2);
+  const d = Math.hypot(dx, dy) || 1;
+  return rise(node, { x: (4 * dx) / d, y: (4 * dy) / d });
+}
+
+// The alternative chosen in the forks list moves to its place at the branch point, and the branch
+// marker fades in after it. The text before it is the same, so it stays still.
+export function land(token: HTMLElement | null, marker: Element | null): void {
+  if (!token || reduced() || !press.named || performance.now() - press.at > 600) return;
+  const r = token.getBoundingClientRect();
+  const dx = press.x - (r.left + r.width / 2);
+  const dy = press.y - (r.top + r.height / 2);
+  // Transforms don't apply to inline text; "pre" keeps the token's own leading space.
+  const { display, whiteSpace } = token.style;
+  token.style.display = "inline-block";
+  token.style.whiteSpace = "pre";
+  const easing = "cubic-bezier(0.2, 0, 0, 1)";
+  const move = token.animate([{ transform: `translate(${dx}px, ${dy}px)`, opacity: 0.6 }, { transform: "none", opacity: 1 }], { duration: STANDARD, easing });
+  const restore = () => {
+    token.style.display = display;
+    token.style.whiteSpace = whiteSpace;
+  };
+  move.finished.then(restore, restore);
+  marker?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: QUICK, delay: STANDARD - QUICK, easing, fill: "backwards" });
+}
+
+// Turning a phone reflows the page: each panel glides from where it was to where it is now
+// (FLIP). By the time a page hears of the turn it is already laid out again, so the places are
+// read beforehand, at most every 200 ms while things move. Reduced motion: none.
+export function glideOnTurn(root: HTMLElement, selector: string): () => void {
+  const turned = matchMedia("(orientation: portrait)");
+  let places = new Map<HTMLElement, DOMRect>();
+  let portrait = turned.matches;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const panels = () => [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.parentElement?.closest(selector));
+  const note = () => {
+    timer = undefined;
+    if (turned.matches !== portrait) return; // turning now: keep the places from before it
+    places = new Map(panels().map((el) => [el, el.getBoundingClientRect()]));
+  };
+  const later = () => {
+    timer ??= setTimeout(note, 200);
+  };
+  const seen = (r: DOMRect) => r.width > 0 && r.bottom > 0 && r.top < Math.max(innerHeight, innerWidth);
+  const glideAll = () => {
+    clearTimeout(timer);
+    portrait = turned.matches;
+    if (!reduced())
+      for (const [el, was] of places) {
+        if (!el.isConnected) continue;
+        const now = el.getBoundingClientRect();
+        if (!seen(was) || !seen(now)) continue;
+        el.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: "none" }], { duration: STANDARD, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+      }
+    timer = setTimeout(note, STANDARD + 50);
+  };
+  const size = new ResizeObserver(later);
+  size.observe(root);
+  addEventListener("scroll", later, { passive: true });
+  turned.addEventListener("change", glideAll);
+  return () => {
+    clearTimeout(timer);
+    size.disconnect();
+    removeEventListener("scroll", later);
+    turned.removeEventListener("change", glideAll);
   };
 }

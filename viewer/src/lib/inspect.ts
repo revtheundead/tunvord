@@ -99,3 +99,49 @@ export function step(cursor: number | null, by: number, count: number): number |
   if (cursor === null) return by > 0 ? 0 : count - 1;
   return Math.max(0, Math.min(count - 1, cursor + by));
 }
+
+// The thinking tokens of a reply, as [first, one past the last], or null when it has none.
+export type Span = [number, number];
+export function thinkingSpan(tokens: readonly TraceToken[]): Span | null {
+  const from = tokens.findIndex((t) => t.segment === "thinking");
+  if (from < 0) return null;
+  let to = from;
+  while (to < tokens.length && tokens[to]!.segment === "thinking") to++;
+  return [from, to];
+}
+
+// Folded, the thinking tokens share one labelled column this wide, enough to tap.
+export const FOLD_WIDTH = 44;
+
+// The token axis: column p runs from edges[p] to edges[p + 1]. A fold gives its tokens equal
+// slices of one FOLD_WIDTH column, so every position still has a place and none is dropped.
+export function columnEdges(count: number, width: number, least: number, fold: Span | null): number[] {
+  const inside = fold ? fold[1] - fold[0] : 0;
+  const open = count - inside;
+  const col = Math.max(least, Math.floor((width - (fold ? FOLD_WIDTH : 0)) / Math.max(1, open)));
+  const edges = [0];
+  for (let p = 0; p < count; p++) edges.push(edges[p]! + (fold && p >= fold[0] && p < fold[1] ? FOLD_WIDTH / inside : col));
+  return edges;
+}
+
+// The column under x, or null outside the axis.
+export function columnAt(edges: readonly number[], x: number): number | null {
+  if (x < 0 || x >= (edges[edges.length - 1] ?? 0)) return null;
+  let lo = 0;
+  let hi = edges.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (edges[mid]! <= x) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+// The cursor's next position with a fold closed: it steps over the folded tokens, and stays where
+// it is when nothing lies beyond them.
+export function stepOver(cursor: number | null, by: number, count: number, fold: Span | null): number | null {
+  const next = step(cursor, by, count);
+  if (next === null || !fold || next < fold[0] || next >= fold[1]) return next;
+  if (by > 0) return fold[1] < count ? fold[1] : cursor;
+  return fold[0] > 0 ? fold[0] - 1 : cursor;
+}

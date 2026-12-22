@@ -18,9 +18,9 @@
   import TableScroll from "./ui/TableScroll.svelte";
   import Toggle from "./ui/Toggle.svelte";
   import { starts as startsOf } from "../lib/markdown";
-  import { glide, leave, rise, stagger, swap } from "../lib/motion";
+  import { fromControl, glide, grow, leave, rise, stagger, swap } from "../lib/motion";
   import { clientName, clock, latency } from "../lib/format";
-  import { doubt, eegCells, fetchTrace, isSpecial, probability, shown, step, type Trace, valueAt } from "../lib/inspect";
+  import { doubt, eegCells, fetchTrace, isSpecial, probability, shown, stepOver, thinkingSpan, type Trace, valueAt } from "../lib/inspect";
   import type { RequestInfo } from "../lib/types";
 
   let alarmsOnly = $state(false);
@@ -32,6 +32,8 @@
   let monitor = $state(0);
   let table = $state(false);
   let wash = $state(false);
+  // Thinking folds into one labelled column on the axis and one line in the transcript.
+  let folded = $state(false);
 
   // A link may name a layer after the request (#/inspect/<id>/L16): the EEG marks that row.
   const linked = $derived.by(() => {
@@ -122,7 +124,7 @@
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       if (!trace) return;
-      cursor = step(cursor, e.key === "ArrowRight" ? (e.shiftKey ? 10 : 1) : e.shiftKey ? -10 : -1, trace.tokens.length);
+      cursor = stepOver(cursor, e.key === "ArrowRight" ? (e.shiftKey ? 10 : 1) : e.shiftKey ? -10 : -1, trace.tokens.length, fold);
       e.preventDefault();
     } else if (e.key === "[") neighbour(1);
     else if (e.key === "]") neighbour(-1);
@@ -142,6 +144,8 @@
     while (i < trace.tokens.length && trace.tokens[i]!.segment === "thinking") i++;
     return i;
   });
+  const thinking = $derived(trace ? thinkingSpan(trace.tokens) : null);
+  const fold = $derived(folded ? thinking : null);
   const answerTexts = $derived(trace ? trace.tokens.slice(answerFrom).map((t) => t.text) : []);
 
   function inCause(i: number): boolean {
@@ -213,7 +217,7 @@
         </div>
         <Blinded request={request} />
 
-        {#if problem}<p class="problem">{problem}</p>{/if}
+        {#if problem}<p class="problem" in:fromControl>{problem}</p>{/if}
         {#if missing}
           <p class="quiet">This request's tokens aren't kept: only the newest 32 requests keep them, and only while the viewer listener runs.</p>
         {:else if !trace}
@@ -222,8 +226,11 @@
           {#if trace.monitors.length > 1}
             <Segmented label="Monitor on the timeline" size="sm" value={String(monitor)} options={trace.monitors.map((m, i) => ({ value: String(i), label: m.name }))} onchange={(v) => (monitor = Number(v))} />
           {/if}
-          <p class="label">Timeline · {trace.monitors[monitor]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · update norm per layer and token</p>
-          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} glow={freshAlarm(live.alarm, trace.id)} pick={(p) => (cursor = p)} />
+          <div class="row">
+            <p class="label grow">Timeline · {trace.monitors[monitor]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · update norm per layer and token</p>
+            {#if thinking}<Toggle bind:on={folded} label="Fold thinking" />{/if}
+          </div>
+          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} glow={freshAlarm(live.alarm, trace.id)} {fold} unfold={() => (folded = false)} pick={(p) => (cursor = p)} />
           <p class="quiet">
             Click a column, or use <span class="mono">←</span> <span class="mono">→</span>. The EEG shows how much each layer changed the residual stream on each token, against that layer's median here (mako: dark is a quarter of it, light four times). Layer 0 is blank: its input, the embedding, isn't read.
             <button class="link" onclick={() => (table = !table)}>{table ? "Hide the table" : "Show as table"}</button>
@@ -238,8 +245,19 @@
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <div class="transcript" class:wash role="group" aria-label="Transcript, one span per token" onclick={pickToken}>
             <div class="prompt-part">
-              {#each trace.tokens.slice(0, answerFrom) as t, i (i)}{#if i === trace.prompt_tokens}<span class="boundary" aria-hidden="true">reply</span>{/if}{@render tok(i, t.text)}{/each}
+              {#each trace.tokens.slice(0, trace.prompt_tokens) as t, i (i)}{@render tok(i, t.text)}{/each}
             </div>
+            {#if thinking}
+              {@const from = thinking[0]}
+              <span class="boundary" aria-hidden="true">reply</span>
+              {#if folded}
+                <button type="button" class="link" onclick={() => (folded = false)}>Thinking · <span class="mono">{thinking[1] - from}</span> tokens, folded. Show them.</button>
+              {:else}
+                <div class="prompt-part" transition:grow>
+                  {#each trace.tokens.slice(from, thinking[1]) as t, k (k)}{@render tok(from + k, t.text)}{/each}
+                </div>
+              {/if}
+            {/if}
             {#if answerFrom < trace.tokens.length}
               {#if answerFrom === trace.prompt_tokens}<span class="boundary" aria-hidden="true">reply</span>{/if}
               <Markdown text={answerTexts.join("")} starts={startsOf(answerTexts)}>
