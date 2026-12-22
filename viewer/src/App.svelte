@@ -16,7 +16,7 @@
   import SystemStrip from "./components/SystemStrip.svelte";
   import Tour from "./components/Tour.svelte";
   import { perfRequested } from "./lib/perf";
-  import { swap } from "./lib/motion";
+  import { glideOnTurn, swap } from "./lib/motion";
   import { parseRecording, type Recording } from "./lib/recording";
   import { chat, focus, go, live, loadTheme, readHash, route, shortcuts, TAB_NAMES, TABS, takeToken, type Tab } from "./lib/app.svelte";
 
@@ -57,6 +57,8 @@
   const GALLERY = import.meta.env.DEV || import.meta.env.MODE === "gallery";
   const DEMO = import.meta.env.MODE === "demo" || import.meta.env.MODE === "gallery";
   let gallery = $state(false);
+  let main = $state<HTMLElement | null>(null);
+  $effect(() => (main ? glideOnTurn(main, ".card, .tile, .msg") : undefined));
   const Gallery = GALLERY ? import("./gallery/Gallery.svelte") : null;
   function checkGallery(): void {
     gallery = GALLERY && location.hash.startsWith("#/gallery");
@@ -140,7 +142,7 @@
     <span class="frame"><b>Shared on your network.</b> Anyone who can open this page sees every request's prompts and replies, from every client. The link changes when the engine restarts.</span>
   </p>
 {/if}
-<main id="main" tabindex="-1">
+<main id="main" tabindex="-1" bind:this={main}>
   {#key route.tab}
     <div class="frame view" in:swap>
       {#if route.tab === "overview"}
