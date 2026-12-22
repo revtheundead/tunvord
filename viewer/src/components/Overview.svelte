@@ -160,7 +160,7 @@
       <dt>Engine</dt>
       <dd>
         {#if lastReply}<Swap class="mono" value={rate(lastReply.decode_tokens_per_s)} /> <span class="mono">tok/s</span>{:else}{MISSING}{/if}
-        <span class="meta">{#if s}last reply · up <span class="mono">{duration(s.uptime_s)}</span>{#if s.cpu_temperature_celsius !== undefined}{" · "}<span class="mono">{Math.round(s.cpu_temperature_celsius)} °C</span>{s.cpu_throttled ? ", throttled" : ""}{/if}{:else}waiting for the first sample{/if}</span>
+        <span class="meta">{#if s}last reply · up <span class="mono">{duration(s.uptime_s)}</span>{#if s.cpu_temperature_celsius !== undefined}{" · "}<span class="mono">{Math.round(s.cpu_temperature_celsius)} °C</span>{s.cpu_throttled ? ", throttled" : ""}{:else}{" · "}temperature not readable{/if}{:else}waiting for the first sample{/if}</span>
       </dd>
     </div>
     <div>

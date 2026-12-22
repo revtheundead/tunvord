@@ -220,6 +220,8 @@
       {#key off}<span class="shape" class:uncal={off} aria-hidden="true" in:swap>{off ? "◇" : "○"}</span>{/key} <b>{m.name}</b>
       {#key off}<span in:swap>{#if off}is <span class="uncal">uncalibrated under intervention</span>, because an op edits prompt positions. Its actions still run.{:else}stays calibrated: these ops edit generated tokens only.{/if}</span>{/key}
     </p>
+  {:else}
+    <p class="meta">No monitors are on, so none read these requests.</p>
   {/each}
 
   <div class="folds">
@@ -236,6 +238,7 @@
             </div>
           </div>
           <div class="field">
+            <span class="row strength"><span class="label">Which tokens it edits</span> <Info about="Which tokens it edits"><p>Generated only keeps the prompt cached and prompt monitors calibrated. All also edits the prompt, so prompt monitors become uncalibrated under intervention.</p></Info></span>
             <Segmented
               label="Which tokens it edits"
               value={op.scope}

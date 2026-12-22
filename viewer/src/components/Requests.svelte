@@ -229,7 +229,7 @@
         </h1>
         <p class="meta facts">
           <span class="mono">{clock(request.started)}</span> · {clientName(request.user_agent, request.client)} · <span class="mono">{request.prompt_tokens}</span> prompt and <span class="mono">{request.completion_tokens}</span> reply tokens{#if request.ms !== undefined}{" · "}<span class="mono">{latency(request.ms)}</span>{/if}{#if request.edited}{" · "}<span class="edited">◆ edited by {request.edited.name || "a behaviour"}, {request.edited.ops.length} op{request.edited.ops.length === 1 ? "" : "s"}</span>{/if}
-          <Info about="This request"><p>Sent to <span class="mono">{request.path}</span>. Status: {request.status}.</p>{#if request.badge === "none"}<p>No monitor fired. That isn't the same as safe.</p>{/if}</Info>
+          <Info about="This request"><p>Sent to <span class="mono">{request.path}</span>. Status: {request.status}.{#if request.ttft_ms !== undefined}{" "}The first token came after <span class="mono">{latency(request.ttft_ms)}</span>.{/if}</p>{#if request.badge === "none"}<p>No monitor fired. That isn't the same as safe.</p>{/if}</Info>
         </p>
         <Blinded request={request} />
         {#if fired.length && trace}<AlarmView {request} {trace} pick={(p) => (cursor = p)} />{/if}

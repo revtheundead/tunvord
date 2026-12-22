@@ -373,7 +373,7 @@
           </div>
           </Disclosure>
         {/if}
-        <Disclosure tone="section" summary="How it works" now="{m.kind ?? 'probe'}{m.layer !== undefined ? `, reads layer ${m.layer}` : ''}">
+        <Disclosure tone="section" summary="How it works" now="{m.kind ?? 'probe'} on the prompt{m.layer !== undefined ? `, reads layer ${m.layer}` : ''}">
           <div class="part">
           <p><span aria-hidden="true">{look(m.action).shape}</span> <b>{look(m.action).word}</b>: {look(m.action).what}</p>
           <p>
