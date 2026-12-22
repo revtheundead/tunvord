@@ -3,7 +3,7 @@
   import { onMount, tick } from "svelte";
   import { chat, live, playground, route } from "../lib/app.svelte";
   import { badgeOf, siblings, type ChatNode } from "../lib/chat";
-  import { doubt, isSpecial, probability, shown } from "../lib/inspect";
+  import { doubt, isSpecial, probability, shown } from "../lib/trace";
   import BadgeChip from "./BadgeChip.svelte";
   import Markdown from "./Markdown.svelte";
   import Checkbox from "./ui/Checkbox.svelte";
@@ -275,7 +275,7 @@
                 {:else}
                   <p class="quiet">This piece of text came from several tokens at once, so it has no single set of alternatives.</p>
                 {/if}
-                {#if n.requestId}<a href="#/inspect/{encodeURIComponent(n.requestId)}">Inspect this reply</a>{/if}
+                {#if n.requestId}<a href="#/requests/{encodeURIComponent(n.requestId)}">Open this request</a>{/if}
               </div>
             {/if}
 
@@ -285,7 +285,7 @@
                 <button class="btn small quiet" onclick={() => chat.retry(n.id, playground)} disabled={!!chat.running}>Try again</button>
               {/if}
               {#if n.requestId && n.state === "done" && !chat.recorded}
-                <a class="small" href="#/inspect/{encodeURIComponent(n.requestId)}">Inspect</a>
+                <a class="small" href="#/requests/{encodeURIComponent(n.requestId)}">Open request</a>
               {/if}
             </div>
           {/if}

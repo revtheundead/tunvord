@@ -1,6 +1,6 @@
 // The live state of the engine, from the viewer API's event stream. One instance, shared.
 
-import { recorded } from "./inspect";
+import { recorded } from "./trace";
 import { type Recording, schedule } from "./recording";
 import {
   type Clients,

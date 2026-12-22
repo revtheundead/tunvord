@@ -29,7 +29,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// Alternatives the engine finds for every generated token while a viewer listener runs: Inspect's
+// Alternatives the engine finds for every generated token while a viewer listener runs: the Requests tab's
 // confidence tint and forks. The client still gets only the top_logprobs it asked for.
 constexpr std::size_t kViewerAlternatives = 5;
 
@@ -155,7 +155,7 @@ struct Server::Impl {
         Json content;                       // the request's text, for a judge and --audit-prompts
         Json edited;                        // the behaviour it ran with (null: none)
         bool edits_prompt = false;          // its ops wrote prompt positions
-        std::shared_ptr<TokenTrace> trace;  // its tokens for Inspect, while a viewer listener runs
+        std::shared_ptr<TokenTrace> trace;  // its tokens for the Requests tab, while a viewer listener runs
         std::size_t api_top = 0;            // the alternatives the client asked for
     };
     // Sends a Delta's tokens to the trace, then trims each token's alternatives to what the
@@ -727,7 +727,7 @@ void Server::Impl::generate(const httplib::Request& req, httplib::Response& res,
     audited->content = std::move(content);
     audited->api_top = request.top_logprobs;
     if (hub) {
-        // Inspect's tokens: the summaries ride on the request's consumer slot, which only the ops
+        // The Requests tab's tokens: the summaries ride on the request's consumer slot, which only the ops
         // endpoints' own jobs use, and the engine finds a few alternatives for every token.
         audited->trace = std::make_shared<TokenTrace>(engine.config().layers);
         if (!request.consumer) {

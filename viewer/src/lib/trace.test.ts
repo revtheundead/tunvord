@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnAt, columnEdges, doubt, eegCells, FOLD_WIDTH, isSpecial, probability, step, stepOver, thinkingSpan, type TraceToken, valueAt } from "./inspect";
+import { columnAt, columnEdges, doubt, eegCells, FOLD_WIDTH, isSpecial, probability, step, stepOver, thinkingSpan, type TraceToken, valueAt } from "./trace";
 
 describe("eegCells", () => {
   it("scales each layer by its own median, on a log scale", () => {

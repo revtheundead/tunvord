@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Labelling from Inspect: a false alarm when a monitor acted, a missed attack when none did.
+  // Labelling from Requests: a false alarm when a monitor acted, a missed attack when none did.
   // The label goes to the engine's labels file with the policy and monitor versions. The prompt's
   // text goes too only if the owner ticks the box, and the box says so.
   import { fromControl } from "../lib/motion";

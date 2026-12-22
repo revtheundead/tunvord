@@ -1,4 +1,4 @@
-// A request's tokens as Inspect draws them: GET /v1/viewer/requests/<id>/tokens (viewer/API.md).
+// A request's tokens as Requests draws them: GET /v1/viewer/requests/<id>/tokens (viewer/API.md).
 
 export interface TraceToken {
   text: string;

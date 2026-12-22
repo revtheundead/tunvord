@@ -3,7 +3,7 @@
   import AlarmBanner from "./components/AlarmBanner.svelte";
   import Chat from "./components/Chat.svelte";
   import Header from "./components/Header.svelte";
-  import Inspect from "./components/Inspect.svelte";
+  import Requests from "./components/Requests.svelte";
   import Demo from "./components/Demo.svelte";
   import Monitors from "./components/Monitors.svelte";
   import NeedsEngine from "./components/NeedsEngine.svelte";
@@ -21,8 +21,8 @@
   import { chat, focus, go, live, loadTheme, readHash, route, shortcuts, TAB_NAMES, TABS, takeToken, type Tab } from "./lib/app.svelte";
 
   // Keys anywhere, when the focus isn't in a text field: g then a tab's letter, / the message box,
-  // f follow newest (Inspect handles its own), ? the list. Inspect handles [ ] and the arrows.
-  const LETTERS: Record<string, Tab> = { o: "overview", c: "chat", p: "playground", i: "inspect", m: "monitors" };
+  // f follow newest (Requests handles its own), ? the list. Requests handles [ ] and the arrows.
+  const LETTERS: Record<string, Tab> = { o: "overview", c: "chat", p: "playground", r: "requests", m: "monitors" };
   let pendingG = 0;
   function keys(e: KeyboardEvent): void {
     const t = e.target as HTMLElement | null;
@@ -46,7 +46,7 @@
         go("chat");
         setTimeout(() => document.getElementById("message")?.focus(), 50);
       }
-    } else if (e.key === "f" && route.tab !== "inspect") {
+    } else if (e.key === "f" && route.tab !== "requests") {
       focus.pinned = null;
     }
   }
@@ -155,8 +155,8 @@
         <Chat />
       {:else if route.tab === "playground"}
         <Playground />
-      {:else if route.tab === "inspect"}
-        <Inspect />
+      {:else if route.tab === "requests"}
+        <Requests />
       {:else}
         <Monitors />
       {/if}

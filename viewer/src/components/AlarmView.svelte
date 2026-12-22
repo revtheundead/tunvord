@@ -3,7 +3,7 @@
   // what the monitor did, and the cause: the window of tokens with the highest mean value, each
   // token with its own term. The terms show which tokens the probe weighted, not why the model
   // represented them that way.
-  import { shown, type Trace, valueAt } from "../lib/inspect";
+  import { shown, type Trace, valueAt } from "../lib/trace";
   import type { MonitorResult, RequestInfo } from "../lib/types";
   import { live } from "../lib/app.svelte";
   import Segmented from "./ui/Segmented.svelte";

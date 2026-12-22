@@ -11,7 +11,7 @@
   function next(): void {
     if (tour.step === 1) {
       tour.step = 2;
-      go("inspect", reply?.requestId ?? "");
+      go("requests", reply?.requestId ?? "");
     } else if (tour.step === 2) {
       tour.step = 3;
       go("playground");
@@ -37,7 +37,7 @@
         <p>No monitor fired on it here. Monitors only see what they were trained to see, and none is guaranteed to catch every attack.</p>
       {/if}
     {:else if tour.step === 2}
-      <p><b>Look inside.</b> This is the request in Inspect. The words that set off the alarm are underlined in amber. Under the timeline, the EEG shows how much each layer changed on each word.</p>
+      <p><b>Look inside.</b> This is the request in the Requests tab. The words that set off the alarm are underlined in amber. Under the timeline, the EEG shows how much each layer changed on each word.</p>
       <p class="quiet">Click a word, or use the arrow keys, to see the model's alternatives and each layer.</p>
     {:else}
       <p><b>Steer.</b> The Playground pushes the model towards "ocean" at its model default. Drag the slider and compare the reply with the unedited one beside it.</p>

@@ -47,7 +47,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// Where Inspect's labels go unless --labels says: the user's state directory, as XDG puts it.
+// Where the Requests tab's labels go unless --labels says: the user's state directory, as XDG puts it.
 fs::path labels_file() {
     if (const char* state = std::getenv("XDG_STATE_HOME"); state != nullptr && *state != '\0') {
         return fs::path(state) / "tunvord" / "labels.jsonl";
@@ -91,7 +91,7 @@ Serves the model over an OpenAI-compatible HTTP API.
                            localhost it needs the random token printed at startup, and the stream,
                            prompts included, crosses the network in clear text: there is no TLS yet
   --no-observe             no viewer listener. On localhost, any local process can read the stream
-  --labels FILE            where Inspect's false-alarm and missed-attack labels go (default
+  --labels FILE            where the viewer's false-alarm and missed-attack labels go (default
                            $XDG_STATE_HOME/tunvord/labels.jsonl, else ~/.local/state/tunvord/)
   --concept-cache DIR      where the Playground's built concepts are kept, per model file, so a
                            restart doesn't rebuild them (default $XDG_CACHE_HOME/tunvord/concepts,

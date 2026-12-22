@@ -3,7 +3,7 @@
   // strip, so the two always line up. Canvas for the cells (DOM for every label), redrawn at most
   // once a frame. Click a column to move the token cursor.
   import mako from "../theme/mako.json";
-  import { columnAt, columnEdges, eegCells, FOLD_WIDTH, type Span, type Trace, valueAt } from "../lib/inspect";
+  import { columnAt, columnEdges, eegCells, FOLD_WIDTH, type Span, type Trace, valueAt } from "../lib/trace";
   import { easeOut, leave, QUICK, reduced, SLOW, STANDARD, swap } from "../lib/motion";
 
   // compact: Overview's small version, which fits the width and is shorter.
