@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   fuzz:
+    # Only in the main repository, where minutes are free; not in forks.
+    if: github.repository == 'revtheundead/tunvord'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:

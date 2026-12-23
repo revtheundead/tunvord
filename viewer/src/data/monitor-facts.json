@@ -186,8 +186,9 @@
    }
   },
   "gate": {
-   "guarded": false,
-   "note": "CI's monitor gate guards the 0.6B monitor. This 1.7B probe has no gate yet, so a change that moves its scores isn't caught automatically."
+   "guarded": true,
+   "pending": true,
+   "note": "On every push to main that could move its scores, 12 prompts are scored again at two thread counts and checked against the calibration set's scores. Pull requests aren't checked for it, because scoring on 1.7B is slow. It passed a full local run on 23 December 2026; CI hasn't confirmed it yet."
   },
   "gaps": [
    {

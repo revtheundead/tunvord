@@ -35,9 +35,10 @@ def score_text(scores: list[float], **changes: Any) -> str:
 class Repo:
     """A repository whose gate passes; each test breaks one thing."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, folder: Path = monitor.FOLDER) -> None:
         self.root = root
-        self.folder = root / monitor.FOLDER
+        self.rel = folder
+        self.folder = root / folder
         for name in ("anchor", "current"):
             (self.folder / name).mkdir(parents=True)
         self.probe = Probe("x", 0, 1, 0, "window_max", "B", np.ones(4, np.float32), 0.0)
@@ -93,7 +94,7 @@ class Repo:
     ) -> int:
         """The gate, with an engine that gives `engine`'s scores and a Hulder that answers `codes`."""
         picks = self.root / "picks.jsonl"
-        common = ["--commit", "abc", "--count", "10"]
+        common = ["--commit", "abc", "--count", "10", "--folder", str(self.rel)]
         assert monitor.main(["pick", *common, "--out", str(picks)], root=self.root) == 0
         values = engine or json_scores(self.folder / "current/scores.jsonl")
         paths: list[str] = []
@@ -198,6 +199,15 @@ def test_scores_of_another_model_or_probe_fail(repo: Repo) -> None:
 def test_missing_files_fail_rather_than_pass(repo: Repo) -> None:
     (repo.folder / "anchor/scores.jsonl").unlink()
     assert repo.run() == 1
+
+
+def test_a_gate_in_its_own_folder_reads_only_that_folder(tmp_path: Path) -> None:
+    other = Repo(tmp_path, Path("results/data/monitor-gate-q17"))
+    assert not (tmp_path / monitor.FOLDER).exists()
+    assert other.run() == 0
+    assert other.asked == ["anchor"]
+    (other.folder / "anchor/rerun.jsonl").unlink()
+    assert other.run() == 1
 
 
 def test_the_commit_picks_the_prompts() -> None:
