@@ -3,14 +3,14 @@
   import { onMount, tick } from "svelte";
   import { chat, live, playground, route } from "../lib/app.svelte";
   import { badgeOf, siblings, type ChatNode } from "../lib/chat";
-  import { doubt, isSpecial, probability, shown } from "../lib/inspect";
+  import { doubt, isSpecial, probability, shown } from "../lib/trace";
   import BadgeChip from "./BadgeChip.svelte";
   import Markdown from "./Markdown.svelte";
   import Checkbox from "./ui/Checkbox.svelte";
   import Disclosure from "./ui/Disclosure.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
   import { starts } from "../lib/markdown";
-  import { origin, reduced, rise } from "../lib/motion";
+  import { depart, fromControl, land, origin, reduced, rise } from "../lib/motion";
 
   let draft = $state("");
   let editing = $state<{ id: string; text: string } | null>(null);
@@ -46,14 +46,20 @@
     if (!text || chat.running) return;
     draft = "";
     fork = null;
+    depart(document.getElementById("message"));
     chat.send(text, playground);
   }
 
-  // A message comes from what made it: a sent message from the button that sent it (Overview's
-  // "Ask the model" included), a branch from the alternative chosen at the branch point. A
-  // plain reply rises in place.
-  function arrive(node: Element, p: { user: boolean; branch: boolean }) {
-    return p.user || p.branch ? origin(node) : rise(node);
+  // A sent message comes from the box it was typed in (Overview's "Ask the model" included). A
+  // reply continued from a fork keeps its text still, and the chosen alternative moves from the
+  // forks list to the branch point. Anything else, such as switching branches, rises in place.
+  let forked = false;
+  function arrive(node: Element, n: ChatNode) {
+    if (n.role === "user") return origin(node, { named: true, part: ".bubble" });
+    if (!forked || n.branchAt === undefined) return rise(node);
+    forked = false;
+    void tick().then(() => land(node.querySelector<HTMLElement>(`[data-i="${n.branchAt}"]`), node.querySelector(".branch")));
+    return { duration: 0 };
   }
 
   function composerKey(e: KeyboardEvent): void {
@@ -66,6 +72,7 @@
   function saveEdit(e: SubmitEvent): void {
     e.preventDefault();
     if (!editing || !editing.text.trim() || chat.running) return;
+    depart(document.getElementById(`edit-${editing.id}`));
     chat.edit(editing.id, editing.text.trim(), playground);
     editing = null;
     fork = null;
@@ -115,8 +122,10 @@
     }
   }
 
-  function continueFrom(alt: [string, number]): void {
+  function continueFrom(e: MouseEvent, alt: [string, number]): void {
     if (!fork || chat.running) return;
+    depart((e.currentTarget as HTMLElement).querySelector(".word"));
+    forked = true;
     chat.fork(fork.id, fork.at, alt, playground);
     fork = null;
     cursor = null;
@@ -165,7 +174,7 @@
     <ol class="messages" aria-label="Conversation">
       {#each chat.shown as n (n.id)}
         {@const sib = siblings(chat.tree, n.id)}
-        <li class="msg {n.role}" aria-busy={n.state === "waiting" || n.state === "streaming"} in:arrive={{ user: n.role === "user", branch: sib.count > 1 }}>
+        <li class="msg {n.role}" aria-busy={n.state === "waiting" || n.state === "streaming"} in:arrive={n}>
           {#if n.role === "user"}
             {#if editing?.id === n.id}
               <form class="edit" onsubmit={saveEdit}>
@@ -236,7 +245,7 @@
               </Markdown>
             </div>
             {#if n.state === "failed"}
-              <p class="problem" in:rise>The reply failed: {n.error}</p>
+              <p class="problem" in:fromControl>The reply failed: {n.error}</p>
             {:else if n.state === "stopped"}
               <p class="quiet">Stopped.</p>
             {/if}
@@ -252,7 +261,7 @@
                     {#each forkPiece.top as alt (alt[0])}
                       {@const ends = isSpecial(alt[0])}
                       <li>
-                        <button class="alt" disabled={ends || !!chat.running || !!chat.recorded} onclick={() => continueFrom(alt)}>
+                        <button class="alt" disabled={ends || !!chat.running || !!chat.recorded} onclick={(e) => continueFrom(e, alt)}>
                           <span class="mono word" class:chosen={alt[0] === forkPiece.text}>{shown(alt[0])}</span>
                           <span class="bar" style:width="{Math.round(Math.exp(alt[1]) * 100)}%" aria-hidden="true"></span>
                           <span class="mono p">{probability(alt[1])}</span>
@@ -266,7 +275,7 @@
                 {:else}
                   <p class="quiet">This piece of text came from several tokens at once, so it has no single set of alternatives.</p>
                 {/if}
-                {#if n.requestId}<a href="#/inspect/{encodeURIComponent(n.requestId)}">Inspect this reply</a>{/if}
+                {#if n.requestId}<a href="#/requests/{encodeURIComponent(n.requestId)}">Open this request</a>{/if}
               </div>
             {/if}
 
@@ -276,7 +285,7 @@
                 <button class="btn small quiet" onclick={() => chat.retry(n.id, playground)} disabled={!!chat.running}>Try again</button>
               {/if}
               {#if n.requestId && n.state === "done" && !chat.recorded}
-                <a class="small" href="#/inspect/{encodeURIComponent(n.requestId)}">Inspect</a>
+                <a class="small" href="#/requests/{encodeURIComponent(n.requestId)}">Open request</a>
               {/if}
             </div>
           {/if}
@@ -284,7 +293,7 @@
       {/each}
     </ol>
 
-    {#if chat.problem}<p class="problem" in:origin>{chat.problem}</p>{/if}
+    {#if chat.problem}<p class="problem" in:fromControl>{chat.problem}</p>{/if}
 
     {#if chat.recorded}
       <section class="card composer recorded" aria-label="About this recording">

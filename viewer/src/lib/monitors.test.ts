@@ -53,6 +53,8 @@ describe("readings and actedWords", () => {
     expect(readings(m, reqs).map((r) => [r.request.id, r.alarm])).toEqual([["a", true], ["b", false]]);
   });
   it("says what the count counts", () => {
+    // The same results give the same objects, so a list redraws only the rows that changed.
+    expect(readings(m, [...reqs])[0]).toBe(readings(m, reqs)[0]);
     expect(actedWords(m, reqs, 200)).toBe("It flagged 1 of the 2 requests it scored, out of the newest 200 this viewer keeps.");
     expect(actedWords(m, [], 200)).toBe("It hasn't scored a request this viewer holds yet.");
   });

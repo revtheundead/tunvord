@@ -36,7 +36,7 @@ Schema version **1.5**. Every response and the stream's `hello` event carry `"sc
 | `read` | `request`, with `monitors` and `badge`: sent once the prompt is in and every monitor has decided, before any reply is sent |
 | `progress` | `id`, `completion_tokens`, `reply` (the text so far): at most four a second per request |
 | `finished` | `request`, whole |
-| `labelled` | `id` and `label`: the owner labelled the request in Inspect |
+| `labelled` | `id` and `label`: the owner labelled the request in the viewer |
 
 A request:
 

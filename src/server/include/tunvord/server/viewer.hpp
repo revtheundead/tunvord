@@ -75,7 +75,7 @@ struct RequestStart {
     Json edited;  // the behaviour it runs with: sha256, name, ops; null if none
 };
 
-// One request's tokens, for Inspect: the prompt's pieces, each generated token with its
+// One request's tokens, for the Requests tab: the prompt's pieces, each generated token with its
 // probability and nearest alternatives, the per-layer summaries, and each prompt monitor's
 // per-token values. The API thread fills it while the request runs; the listener reads it.
 class TokenTrace {
@@ -114,7 +114,7 @@ class Hub {
         std::size_t requests = 200;
         std::size_t samples = 900;  // 15 minutes, one a second
         std::size_t text_bytes = 8192;
-        std::size_t traces = 32;  // the newest requests whose tokens Inspect can open
+        std::size_t traces = 32;  // the newest requests whose tokens the Requests tab can open
         std::chrono::milliseconds progress_every{250};
     };
 
@@ -128,7 +128,7 @@ class Hub {
     void request_text(const std::string& id, const std::string& text, std::size_t tokens);
     void request_finished(const std::string& id, const std::string& outcome, const runtime::Usage& usage);
     void api_client(const std::string& address, const std::string& user_agent);
-    // Labels from Inspect go to this file, one JSON line each (none: labelling is off).
+    // Labels from the Requests tab go to this file, one JSON line each (none: labelling is off).
     void set_labels(std::filesystem::path file);
     // Marks a request as a false alarm or a missed attack, with the policy and monitor versions,
     // and, when the owner asks, the prompt text the hub kept. Returns the record written.

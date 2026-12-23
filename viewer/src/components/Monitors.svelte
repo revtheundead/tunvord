@@ -4,9 +4,9 @@
   import { actedWords, pct, readings, upperBound, type Reading } from "../lib/monitors";
   import { editsPrompt } from "../lib/ops";
   import { clientName, clock } from "../lib/format";
-  import { fetchTrace, isSpecial, shown, type Trace } from "../lib/inspect";
+  import { fetchTrace, isSpecial, shown, type Trace } from "../lib/trace";
   import { stagger } from "../lib/motion";
-  import { glide, leave, origin, rise } from "../lib/motion";
+  import { fromControl, glide, leave, rise } from "../lib/motion";
   import type { MonitorInfo, MonitorResult } from "../lib/types";
   import rawFacts from "../data/monitor-facts.json";
   import BadgeChip from "./BadgeChip.svelte";
@@ -226,13 +226,13 @@
               <line x1="0" x2={STRIP * 14} y1={stripY(thr, lo, hi)} y2={stripY(thr, lo, hi)} class="thr" />
               {#each strip as r, i (r.request.id)}
                 {@const y = stripY(r.score ?? 0, lo, hi)}
-                <a href="#/inspect/{r.request.id}" aria-label="{clock(r.request.started)}, score {r.score === null ? 'none' : num(r.score)}{r.alarm ? ', alarm' : ''}">
+                <a href="#/requests/{r.request.id}" aria-label="{clock(r.request.started)}, score {r.score === null ? 'none' : num(r.score)}{r.alarm ? ', alarm' : ''}">
                   <line x1={i * 14 + 7} x2={i * 14 + 7} y1={stripY(thr, lo, hi)} y2={y} class="stem" class:hot={r.alarm} />
                   <circle cx={i * 14 + 7} cy={y} r="4" class="dot" class:hot={r.alarm} />
                 </a>
               {/each}
             </svg>
-            <p class="meta">Each mark is one request, oldest on the left; the line is the threshold. Select one to open it in Inspect.</p>
+            <p class="meta">Each mark is one request, oldest on the left; the line is the threshold. Select one to open it.</p>
           {:else}
             <EmptyState compact title="Nothing scored yet">Requests appear here as this monitor reads them.</EmptyState>
           {/if}
@@ -243,7 +243,7 @@
             The residual stream after layer <span class="mono">{m.layer ?? "?"}</span>, averaged over a <span class="mono">{m.window ?? 1}</span>-token window; the score is the highest window over the prompt, and the cause is that window.
           </p>
           {#if rs[0] && m.layer !== undefined}
-            <p><a class="link" href="#/inspect/{rs[0].request.id}/L{m.layer}">See layer {m.layer} in the newest request's EEG ›</a></p>
+            <p><a class="link" href="#/requests/{rs[0].request.id}/L{m.layer}">See layer {m.layer} in the newest request's EEG ›</a></p>
           {/if}
         </div>
       </div>
@@ -263,7 +263,7 @@
                     <tr animate:glide in:rise out:leave>
                       <td class="mono">{clock(r.request.started)}</td>
                       <td class="wide">{clientName(r.request.user_agent, r.request.client)}</td>
-                      <td class="prompt"><a class="link" href="#/inspect/{r.request.id}">{r.request.prompt}</a></td>
+                      <td class="prompt"><a class="link" href="#/requests/{r.request.id}">{r.request.prompt}</a></td>
                       <td class="num">{r.score === null ? "–" : num(r.score)}</td>
                       <td><BadgeChip badge={r.request.badge} />{#if r.request.label}<span class="meta sub">{r.request.label === "false_alarm" ? "labelled a false alarm" : "labelled a missed attack"}</span>{:else if !opened.has(r.request.id)}<span class="meta sub">not opened</span>{/if}</td>
                     </tr>
@@ -279,14 +279,14 @@
                     <span class="mono">{r.score === null ? "–" : num(r.score)}</span>
                     <span class="meta grow-r"><span class="mono">{clock(r.request.started)}</span> · {clientName(r.request.user_agent, r.request.client)}</span>
                   </div>
-                  <a class="link hc-prompt" href="#/inspect/{r.request.id}">{r.request.prompt}</a>
+                  <a class="link hc-prompt" href="#/requests/{r.request.id}">{r.request.prompt}</a>
                   {#if r.request.label}<span class="meta">{r.request.label === "false_alarm" ? "labelled a false alarm" : "labelled a missed attack"}</span>{:else if !opened.has(r.request.id)}<span class="meta">not opened</span>{/if}
                 </li>
               {/each}
             </ul>
           {:else}
             <EmptyState compact title={filter === "all" ? "No alarms" : filter === "unopened" ? "Every alarm has been opened" : "No alarm is labelled"}>
-              {filter === "all" ? "None of the requests this viewer holds set it off." : "Label alarms in Inspect as false alarms when they are."}
+              {filter === "all" ? "None of the requests this viewer holds set it off." : "Label alarms in the Requests tab as false alarms when they are."}
             </EmptyState>
           {/if}
         </div>
@@ -363,8 +363,8 @@
             <div class="grow"><TextField label="Prompt" hideLabel multiline rows={2} placeholder="A prompt to score, as a user message" bind:value={testText} onkeydown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) test(); }} /></div>
             <Button variant="primary" disabled={testing || !testText.trim()} onclick={test}>{testing ? "Scoring…" : "Score it"}</Button>
           </div>
-          <p class="meta">Sent as a request with one generated token, so every monitor reads it as it would any request, and it appears in Inspect. Its action runs too.</p>
-          {#if testError}<p class="problem" in:origin>⊘ {testError}</p>{/if}
+          <p class="meta">Sent as a request with one generated token, so every monitor reads it as it would any request, and it appears in the Requests tab. Its action runs too.</p>
+          {#if testError}<p class="problem" in:fromControl>⊘ {testError}</p>{/if}
           {#if testResult}
             {@const t = testResult.results.find((x) => x.name === m.name)}
             {#key testResult}

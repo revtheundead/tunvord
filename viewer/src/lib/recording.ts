@@ -2,7 +2,7 @@
 // the viewer can replay what it showed without an engine (the static demo, or a saved file).
 // The format is versioned; a newer minor version only adds fields, and old files keep loading.
 
-import type { Trace } from "./inspect";
+import type { Trace } from "./trace";
 import type { Clients, Hello, RequestEvent, SystemSample } from "./types";
 
 export const RECORDING_FORMAT = "tunvord-session";

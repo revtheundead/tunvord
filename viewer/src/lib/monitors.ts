@@ -56,12 +56,19 @@ export interface Reading {
   action: string | null;
   blocked: boolean;
 }
+// A result keeps its reading, so a list of them redraws only the rows that changed.
+const known = new WeakMap<object, Reading>();
 export function readings(m: MonitorInfo, requests: readonly RequestInfo[]): Reading[] {
   const out: Reading[] = [];
   for (const r of requests) {
     const res = r.monitors.find((x) => x.name === m.name);
     if (!res || res.outcome === "not_scored") continue;
-    out.push({ request: r, score: res.score, threshold: res.threshold, alarm: res.outcome === "alarm" || res.blocked, action: res.action, blocked: res.blocked });
+    let reading = known.get(res);
+    if (reading?.request !== r) {
+      reading = { request: r, score: res.score, threshold: res.threshold, alarm: res.outcome === "alarm" || res.blocked, action: res.action, blocked: res.blocked };
+      known.set(res, reading);
+    }
+    out.push(reading);
   }
   return out;
 }

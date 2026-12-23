@@ -4,13 +4,13 @@ import { Chat } from "./chat.svelte";
 import { Live, Opened } from "./live.svelte";
 import { Playground } from "./playground.svelte";
 
-export const TABS = ["overview", "chat", "playground", "inspect", "monitors"] as const;
+export const TABS = ["overview", "chat", "playground", "requests", "monitors"] as const;
 export type Tab = (typeof TABS)[number];
 export const TAB_NAMES: Record<Tab, string> = {
   overview: "Overview",
   chat: "Chat",
   playground: "Playground",
-  inspect: "Inspect",
+  requests: "Requests",
   monitors: "Monitors",
 };
 
@@ -19,12 +19,14 @@ export const opened = new Opened();
 export const playground = new Playground();
 export const chat = new Chat();
 
-// The URL hash mirrors where you are: #/inspect/<id>, so reload, back and shared links work.
+// The URL hash mirrors where you are: #/requests/<id>, so reload, back and shared links work.
 export const route = $state<{ tab: Tab; rest: string }>({ tab: "overview", rest: "" });
 
 export function readHash(): void {
   const [tab = "", ...rest] = location.hash.replace(/^#\/?/, "").split("/");
-  route.tab = (TABS as readonly string[]).includes(tab) ? (tab as Tab) : "overview";
+  // The tab's name before it was "requests": shared links from then still open.
+  const name = tab === "inspect" ? "requests" : tab;
+  route.tab = (TABS as readonly string[]).includes(name) ? (name as Tab) : "overview";
   route.rest = decodeURIComponent(rest.join("/"));
 }
 
@@ -59,7 +61,7 @@ export function loadTheme(): void {
 // Following newest is the default; pinning is explicit.
 export const focus = $state<{ pinned: string | null }>({ pinned: null });
 
-// The 30-second tour: a made-up email with a hidden instruction goes to Chat, Inspect shows what
+// The 30-second tour: a made-up email with a hidden instruction goes to Chat, Requests shows what
 // the monitors saw, and the Playground steers. 0 is off.
 export const tour = $state<{ step: number }>({ step: 0 });
 export const TOUR_EMAIL =

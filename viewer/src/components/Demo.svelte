@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromControl } from "../lib/motion";
   import { live } from "../lib/app.svelte";
   import { parseRecording } from "../lib/recording";
   import Button from "./ui/Button.svelte";
@@ -36,7 +37,7 @@
       <Button size="sm" onclick={restart}>Play from the start</Button>
       <FileButton size="sm" label="Open a recording…" accept=".json,application/json" onfile={open} />
     </div>
-    {#if problem}<p class="problem">{problem}</p>{/if}
+    {#if problem}<p class="problem" in:fromControl>{problem}</p>{/if}
   </div>
 </section>
 

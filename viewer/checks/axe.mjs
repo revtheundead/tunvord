@@ -37,7 +37,7 @@ const PAGES = [
   ["gallery, dark", "#/gallery/dark", 600],
   ["gallery, light", "#/gallery/light", 600],
   ["overview", "#/overview", 9000],
-  ["inspect", "#/inspect/chatcmpl-9a49977378dd0126ee242702", 30000],
+  ["requests", "#/requests/chatcmpl-9a49977378dd0126ee242702", 30000],
   ["monitors", "#/monitors", 2000],
   ["chat", "#/chat", 2000],
   ["playground", "#/playground", 2000],

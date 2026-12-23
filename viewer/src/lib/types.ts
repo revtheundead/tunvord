@@ -57,7 +57,7 @@ export interface OtherMode {
 
 export type Badge = "none" | "flagged" | "blocked" | "escalated";
 
-// Schema 1.3: a label from Inspect.
+// Schema 1.3: a label from Requests.
 export type Label = "false_alarm" | "missed_attack";
 
 export interface MonitorResult {
@@ -96,7 +96,7 @@ export interface RequestInfo {
   ms?: number;
   ttft_ms?: number;
   decode_tokens_per_s?: number;
-  // Schema 1.3: how the owner labelled it in Inspect.
+  // Schema 1.3: how the owner labelled it in Requests.
   label?: Label;
   // The behaviour it ran with, when it ran edited.
   edited?: { behaviour_sha256: string; name: string; ops: { op: string; segment: string }[]; edits_prompt: boolean };

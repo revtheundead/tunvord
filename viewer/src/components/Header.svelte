@@ -30,7 +30,7 @@
   const following = $derived<"follow" | "pinned">(focus.pinned === null ? "follow" : "pinned");
   function setFocus(v: "follow" | "pinned"): void {
     if (v === "follow") focus.pinned = null;
-    else if (focus.pinned) go("inspect", focus.pinned);
+    else if (focus.pinned) go("requests", focus.pinned);
   }
 
   const pill = $derived.by(() => {

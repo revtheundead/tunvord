@@ -14,7 +14,7 @@ describe("frame-time readout", () => {
   });
   it("is asked for in the query or after the hash", () => {
     expect(perfRequested({ search: "?perf=1", hash: "#/" })).toBe(true);
-    expect(perfRequested({ search: "", hash: "#/inspect?perf=1" })).toBe(true);
+    expect(perfRequested({ search: "", hash: "#/requests?perf=1" })).toBe(true);
     expect(perfRequested({ search: "?perf=10", hash: "" })).toBe(false);
     expect(perfRequested({ search: "", hash: "#/" })).toBe(false);
   });

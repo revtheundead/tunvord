@@ -16,7 +16,7 @@
   import TextField from "./ui/TextField.svelte";
   import Toggle from "./ui/Toggle.svelte";
   import { bands } from "../lib/zones";
-  import { glide, grow, leave, origin, rise, swap } from "../lib/motion";
+  import { fromControl, glide, grow, leave, origin, rise, swap } from "../lib/motion";
 
   onMount(() => void pg.start());
 
@@ -121,7 +121,7 @@
 
 <div class="page playground">
   {#if pg.problem}
-    <p class="problem" role="alert" in:origin>{pg.problem}</p>
+    <p class="problem" role="alert" in:fromControl>{pg.problem}</p>
   {/if}
 
   <section class="card bar" aria-label="Behaviour">
@@ -364,7 +364,7 @@
       {/if}
     </div>
     {#if r.state === "failed"}
-      <p class="problem">{r.error}</p>
+      <p class="problem" in:fromControl>{r.error}</p>
     {:else if r.error}
       <p class="quiet">{r.error}</p>
     {:else if r.state === "waiting"}

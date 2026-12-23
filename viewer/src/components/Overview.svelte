@@ -4,7 +4,7 @@
   import { chat, focus, go, live, opened, playground, TOUR_EMAIL, tour } from "../lib/app.svelte";
   import { bytes, clientName, clock, duration, latency, MISSING, rate, splitCause } from "../lib/format";
   import type { RequestInfo } from "../lib/types";
-  import { fetchTrace, type Trace } from "../lib/inspect";
+  import { fetchTrace, type Trace } from "../lib/trace";
   import BadgeChip from "./BadgeChip.svelte";
   import Blinded from "./Blinded.svelte";
   import { blinded } from "../lib/monitors";
@@ -12,7 +12,7 @@
   import Markdown from "./Markdown.svelte";
   import Button from "./ui/Button.svelte";
   import EmptyState from "./ui/EmptyState.svelte";
-  import { glide, leave, rise, stagger } from "../lib/motion";
+  import { depart, glide, leave, rise, stagger } from "../lib/motion";
 
   const s = $derived(live.system);
   const engine = $derived(live.engine);
@@ -40,7 +40,7 @@
   function open(r: RequestInfo): void {
     opened.add(r.id);
     focus.pinned = r.id;
-    go("inspect", r.id);
+    go("requests", r.id);
   }
 
   function startTour(): void {
@@ -64,7 +64,7 @@
         mini = t;
         if (t && !t.complete) timer = setTimeout(load, 1000);
       } catch {
-        // The engine may have dropped its tokens; the request still links to Inspect.
+        // The engine may have dropped its tokens; the request still links to its page.
       }
     };
     void load();
@@ -77,7 +77,9 @@
   let ask = $state("");
   function submit(e: SubmitEvent): void {
     e.preventDefault();
-    if (ask.trim()) go("chat", ask.trim());
+    if (!ask.trim()) return;
+    depart(document.getElementById("ask"));
+    go("chat", ask.trim());
   }
 </script>
 
@@ -161,7 +163,7 @@
       {#if playgroundOn > chatOps}<span class="sub">The Playground compares <span class="mono">{playgroundOn}</span> op{playgroundOn === 1 ? "" : "s"} on its own prompt.</span>{/if}
       <span class="go">Playground ›</span>
     </a>
-    <a class="tile" href="#/inspect">
+    <a class="tile" href="#/requests">
       <p class="label">Last hour</p>
       <div class="big">
         <Swap class="mono bignum" value={hour?.requests ?? MISSING} /><span class="unit">requests from <span class="mono"><Swap value={hour?.clients ?? MISSING} /></span> client{hour?.clients === 1 ? "" : "s"}</span>
@@ -171,7 +173,7 @@
         <span class:blocked={(hour?.blocked ?? 0) > 0}><span class="shape">■</span> <span class="mono">{hour?.blocked ?? 0}</span> blocked</span> ·
         <span class:escalated={(hour?.escalated ?? 0) > 0}><span class="shape">↗</span> <span class="mono">{hour?.escalated ?? 0}</span> escalated</span>
       </span>
-      <span class="go">Inspect ›</span>
+      <span class="go">Requests ›</span>
     </a>
   </section>
 
@@ -210,7 +212,7 @@
         {/if}
         <div class="row">
           {#if latest.badge !== "none"}<Button variant="primary" onclick={() => open(latest)}>Why did it fire?</Button>{/if}
-          <Button onclick={() => open(latest)}>Open in Inspect</Button>
+          <Button onclick={() => open(latest)}>Open request</Button>
           <span class="meta push">
             {#if latest.status === "running"}running{:else}{latest.status} · <span class="mono">{latency(latest.ms)}</span>{/if}{#if latest.ttft_ms !== undefined}{" · first token "}<span
                 class="mono">{latency(latest.ttft_ms)}</span>{/if}
@@ -264,7 +266,7 @@
   <div class="lower">
     {#if recent.length > 0}
       <section class="card" aria-label="Recent requests">
-        <div class="row"><p class="label grow">Recent requests · all clients</p><a href="#/inspect">All requests ›</a></div>
+        <div class="row"><p class="label grow">Recent requests · all clients</p><a href="#/requests">All requests ›</a></div>
         <!-- A region that scrolls takes focus so it can be scrolled from the keyboard (axe scrollable-region-focusable). -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div class="scroll" role="region" aria-label="Recent requests" tabindex="0">
@@ -275,7 +277,7 @@
                 <tr animate:glide={{ delay: stagger(i) }} class="newrow">
                   <td class="mono">{clock(r.started)}</td>
                   <td>{clientName(r.user_agent, r.client)}</td>
-                  <td class="p"><a href="#/inspect/{encodeURIComponent(r.id)}">{r.prompt || "(no text)"}</a></td>
+                  <td class="p"><a href="#/requests/{encodeURIComponent(r.id)}">{r.prompt || "(no text)"}</a></td>
                   <td class="num">{r.prompt_tokens} / {r.completion_tokens}</td>
                   <td>{#if r.read_at !== undefined || r.status !== "running"}<BadgeChip badge={r.badge} glow={live.alarm?.id === r.id} blinded={blinded(r, live.requests) !== null} />{:else}<span class="quiet">reading…</span>{/if}</td>
                   {#if r.status === "running"}<td class="num">running</td>{:else}<td class="num">{latency(r.ms)}</td>{/if}

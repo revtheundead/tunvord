@@ -3,7 +3,7 @@
   import AlarmBanner from "./components/AlarmBanner.svelte";
   import Chat from "./components/Chat.svelte";
   import Header from "./components/Header.svelte";
-  import Inspect from "./components/Inspect.svelte";
+  import Requests from "./components/Requests.svelte";
   import Demo from "./components/Demo.svelte";
   import Monitors from "./components/Monitors.svelte";
   import NeedsEngine from "./components/NeedsEngine.svelte";
@@ -16,13 +16,13 @@
   import SystemStrip from "./components/SystemStrip.svelte";
   import Tour from "./components/Tour.svelte";
   import { perfRequested } from "./lib/perf";
-  import { swap } from "./lib/motion";
+  import { glideOnTurn, swap } from "./lib/motion";
   import { parseRecording, type Recording } from "./lib/recording";
   import { chat, focus, go, live, loadTheme, readHash, route, shortcuts, TAB_NAMES, TABS, takeToken, type Tab } from "./lib/app.svelte";
 
   // Keys anywhere, when the focus isn't in a text field: g then a tab's letter, / the message box,
-  // f follow newest (Inspect handles its own), ? the list. Inspect handles [ ] and the arrows.
-  const LETTERS: Record<string, Tab> = { o: "overview", c: "chat", p: "playground", i: "inspect", m: "monitors" };
+  // f follow newest (Requests handles its own), ? the list. Requests handles [ ] and the arrows.
+  const LETTERS: Record<string, Tab> = { o: "overview", c: "chat", p: "playground", r: "requests", m: "monitors" };
   let pendingG = 0;
   function keys(e: KeyboardEvent): void {
     const t = e.target as HTMLElement | null;
@@ -46,7 +46,7 @@
         go("chat");
         setTimeout(() => document.getElementById("message")?.focus(), 50);
       }
-    } else if (e.key === "f" && route.tab !== "inspect") {
+    } else if (e.key === "f" && route.tab !== "requests") {
       focus.pinned = null;
     }
   }
@@ -57,6 +57,8 @@
   const GALLERY = import.meta.env.DEV || import.meta.env.MODE === "gallery";
   const DEMO = import.meta.env.MODE === "demo" || import.meta.env.MODE === "gallery";
   let gallery = $state(false);
+  let main = $state<HTMLElement | null>(null);
+  $effect(() => (main ? glideOnTurn(main, ".card, .tile, .msg") : undefined));
   const Gallery = GALLERY ? import("./gallery/Gallery.svelte") : null;
   function checkGallery(): void {
     gallery = GALLERY && location.hash.startsWith("#/gallery");
@@ -140,7 +142,7 @@
     <span class="frame"><b>Shared on your network.</b> Anyone who can open this page sees every request's prompts and replies, from every client. The link changes when the engine restarts.</span>
   </p>
 {/if}
-<main id="main" tabindex="-1">
+<main id="main" tabindex="-1" bind:this={main}>
   {#key route.tab}
     <div class="frame view" in:swap>
       {#if route.tab === "overview"}
@@ -153,8 +155,8 @@
         <Chat />
       {:else if route.tab === "playground"}
         <Playground />
-      {:else if route.tab === "inspect"}
-        <Inspect />
+      {:else if route.tab === "requests"}
+        <Requests />
       {:else}
         <Monitors />
       {/if}

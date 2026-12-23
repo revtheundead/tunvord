@@ -12,7 +12,7 @@
   <section class="card">
     <h1>{TAB_NAMES[route.tab]} needs a running engine</h1>
     <p>{what[route.tab]}</p>
-    <p>This page is a recording, so nothing here can run the model. Start tunvord on your own machine to try it: Overview, Inspect and Monitors show what the recording captured.</p>
+    <p>This page is a recording, so nothing here can run the model. Start tunvord on your own machine to try it: Overview, Requests and Monitors show what the recording captured.</p>
     <a href="#/overview">Back to Overview</a>
   </section>
 </div>

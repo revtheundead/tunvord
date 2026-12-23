@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Inspect: every request, from every client. The requests list, then the request: its
+  // Requests: every request, from every client. The requests list, then the request: its
   // transcript, the alarm timeline and EEG on one token axis, the selected token, and, when a
   // monitor fired, why. One token cursor is shared by the transcript and both canvases.
   import { freshAlarm } from "../lib/live.svelte";
@@ -18,9 +18,9 @@
   import TableScroll from "./ui/TableScroll.svelte";
   import Toggle from "./ui/Toggle.svelte";
   import { starts as startsOf } from "../lib/markdown";
-  import { glide, leave, rise, stagger, swap } from "../lib/motion";
+  import { fromControl, glide, grow, leave, rise, stagger, swap } from "../lib/motion";
   import { clientName, clock, latency } from "../lib/format";
-  import { doubt, eegCells, fetchTrace, isSpecial, probability, shown, step, type Trace, valueAt } from "../lib/inspect";
+  import { doubt, eegCells, fetchTrace, isSpecial, probability, shown, stepOver, thinkingSpan, type Trace, valueAt } from "../lib/trace";
   import type { RequestInfo } from "../lib/types";
 
   let alarmsOnly = $state(false);
@@ -32,13 +32,15 @@
   let monitor = $state(0);
   let table = $state(false);
   let wash = $state(false);
+  // Thinking folds into one labelled column on the axis and one line in the transcript.
+  let folded = $state(false);
 
-  // A link may name a layer after the request (#/inspect/<id>/L16): the EEG marks that row.
+  // A link may name a layer after the request (#/requests/<id>/L16): the EEG marks that row.
   const linked = $derived.by(() => {
     const m = /^(.*)\/L(\d+)$/.exec(route.rest);
     return m ? { id: m[1]!, layer: Number(m[2]) } : { id: route.rest, layer: null };
   });
-  // Opening a request from a link pins it; without one, Inspect follows the newest.
+  // Opening a request from a link pins it; without one, Requests follows the newest.
   $effect(() => {
     if (linked.id) focus.pinned = linked.id;
   });
@@ -101,7 +103,7 @@
   const token = $derived(trace && cursor !== null ? (trace.tokens[cursor] ?? null) : null);
 
   function select(r: RequestInfo): void {
-    go("inspect", r.id);
+    go("requests", r.id);
   }
   function neighbour(by: number): void {
     const list = shownRequests;
@@ -111,7 +113,7 @@
   }
   function follow(): void {
     focus.pinned = null;
-    go("inspect");
+    go("requests");
   }
 
   // Keys, only when focus isn't in a text field: ← → the token cursor, [ ] the requests, f follow
@@ -122,7 +124,7 @@
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       if (!trace) return;
-      cursor = step(cursor, e.key === "ArrowRight" ? (e.shiftKey ? 10 : 1) : e.shiftKey ? -10 : -1, trace.tokens.length);
+      cursor = stepOver(cursor, e.key === "ArrowRight" ? (e.shiftKey ? 10 : 1) : e.shiftKey ? -10 : -1, trace.tokens.length, fold);
       e.preventDefault();
     } else if (e.key === "[") neighbour(1);
     else if (e.key === "]") neighbour(-1);
@@ -142,6 +144,8 @@
     while (i < trace.tokens.length && trace.tokens[i]!.segment === "thinking") i++;
     return i;
   });
+  const thinking = $derived(trace ? thinkingSpan(trace.tokens) : null);
+  const fold = $derived(folded ? thinking : null);
   const answerTexts = $derived(trace ? trace.tokens.slice(answerFrom).map((t) => t.text) : []);
 
   function inCause(i: number): boolean {
@@ -162,7 +166,7 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="page inspect" class:has-request={!!linked.id}>
+<div class="page requests" class:has-request={!!linked.id}>
   <section class="card list" aria-label="Requests">
     <div class="row">
       <p class="label grow">Requests · all clients</p>
@@ -177,7 +181,7 @@
     <ol>
       {#each shownRequests as r, k (r.id)}
         <li animate:glide={{ delay: stagger(k) }} in:rise={{ y: -6, delay: stagger(k) }} out:leave>
-          <a href="#/inspect/{encodeURIComponent(r.id)}" class:on={r.id === selectedId} aria-current={r.id === selectedId ? "true" : undefined}>
+          <a href="#/requests/{encodeURIComponent(r.id)}" class:on={r.id === selectedId} aria-current={r.id === selectedId ? "true" : undefined}>
             <span class="row">
               <span class="mono when">{clock(r.started)}</span>
               <span class="who grow">{clientName(r.user_agent, r.client)}</span>
@@ -204,7 +208,7 @@
       </section>
     {:else}
       <section class="card" aria-label="Request">
-        <a class="back" href="#/inspect">‹ Requests</a>
+        <a class="back" href="#/requests">‹ Requests</a>
         <nav class="crumbs quiet" aria-label="Breadcrumb">Requests › <span class="mono">{clock(request.started)}</span> {clientName(request.user_agent, request.client)}{fired.length ? " › Alarm" : ""}</nav>
         <div class="row">
           <BadgeChip badge={request.badge} reply detail={fired[0] ? `${fired[0].name} ${fired[0].score?.toFixed(2) ?? ""}` : ""} blinded={blinded(request, live.requests) !== null} />
@@ -213,7 +217,7 @@
         </div>
         <Blinded request={request} />
 
-        {#if problem}<p class="problem">{problem}</p>{/if}
+        {#if problem}<p class="problem" in:fromControl>{problem}</p>{/if}
         {#if missing}
           <p class="quiet">This request's tokens aren't kept: only the newest 32 requests keep them, and only while the viewer listener runs.</p>
         {:else if !trace}
@@ -222,8 +226,11 @@
           {#if trace.monitors.length > 1}
             <Segmented label="Monitor on the timeline" size="sm" value={String(monitor)} options={trace.monitors.map((m, i) => ({ value: String(i), label: m.name }))} onchange={(v) => (monitor = Number(v))} />
           {/if}
-          <p class="label">Timeline · {trace.monitors[monitor]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · update norm per layer and token</p>
-          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} glow={freshAlarm(live.alarm, trace.id)} pick={(p) => (cursor = p)} />
+          <div class="row">
+            <p class="label grow">Timeline · {trace.monitors[monitor]?.name ?? "no monitor"} score per token &nbsp;·&nbsp; EEG · update norm per layer and token</p>
+            {#if thinking}<Toggle bind:on={folded} label="Fold thinking" />{/if}
+          </div>
+          <TokenAxis {trace} {cursor} {monitor} layer={linked.layer} glow={freshAlarm(live.alarm, trace.id)} {fold} unfold={() => (folded = false)} pick={(p) => (cursor = p)} />
           <p class="quiet">
             Click a column, or use <span class="mono">←</span> <span class="mono">→</span>. The EEG shows how much each layer changed the residual stream on each token, against that layer's median here (mako: dark is a quarter of it, light four times). Layer 0 is blank: its input, the embedding, isn't read.
             <button class="link" onclick={() => (table = !table)}>{table ? "Hide the table" : "Show as table"}</button>
@@ -238,8 +245,19 @@
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <div class="transcript" class:wash role="group" aria-label="Transcript, one span per token" onclick={pickToken}>
             <div class="prompt-part">
-              {#each trace.tokens.slice(0, answerFrom) as t, i (i)}{#if i === trace.prompt_tokens}<span class="boundary" aria-hidden="true">reply</span>{/if}{@render tok(i, t.text)}{/each}
+              {#each trace.tokens.slice(0, trace.prompt_tokens) as t, i (i)}{@render tok(i, t.text)}{/each}
             </div>
+            {#if thinking}
+              {@const from = thinking[0]}
+              <span class="boundary" aria-hidden="true">reply</span>
+              {#if folded}
+                <button type="button" class="link" onclick={() => (folded = false)}>Thinking · <span class="mono">{thinking[1] - from}</span> tokens, folded. Show them.</button>
+              {:else}
+                <div class="prompt-part" transition:grow>
+                  {#each trace.tokens.slice(from, thinking[1]) as t, k (k)}{@render tok(from + k, t.text)}{/each}
+                </div>
+              {/if}
+            {/if}
             {#if answerFrom < trace.tokens.length}
               {#if answerFrom === trace.prompt_tokens}<span class="boundary" aria-hidden="true">reply</span>{/if}
               <Markdown text={answerTexts.join("")} starts={startsOf(answerTexts)}>
@@ -336,7 +354,7 @@
 {/snippet}
 
 <style>
-  .inspect {
+  .requests {
     display: grid;
     grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
     align-items: start;
@@ -359,7 +377,7 @@
     min-width: 0;
   }
   @media (min-width: 1500px) {
-    .inspect {
+    .requests {
       grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
     }
     .detail {
@@ -522,13 +540,13 @@
     padding-bottom: 6px;
   }
   @media (max-width: 900px) {
-    .inspect {
+    .requests {
       grid-template-columns: minmax(0, 1fr);
     }
-    .inspect.has-request .list {
+    .requests.has-request .list {
       display: none;
     }
-    .inspect:not(.has-request) .detail {
+    .requests:not(.has-request) .detail {
       display: none;
     }
     .back {

@@ -35,7 +35,7 @@
             <span class="meta"> from {clientName(r.user_agent, r.client)}{#if m?.score != null && m.threshold != null}, score <span class="mono">{m.score.toFixed(2)}</span> against <span class="mono">{m.threshold.toFixed(2)}</span>{/if}</span>
           </span>
           <span class="acts">
-            <Button size="sm" onclick={() => go("inspect", r.id)}>Inspect it</Button>
+            <Button size="sm" onclick={() => go("requests", r.id)}>Open it</Button>
             <Button size="sm" variant="quiet" icon aria-label="Dismiss" onclick={() => (dismissed = live.alarm?.seq ?? 0)}>×</Button>
           </span>
         </div>

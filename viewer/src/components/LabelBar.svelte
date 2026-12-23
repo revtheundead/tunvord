@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Labelling from Inspect: a false alarm when a monitor acted, a missed attack when none did.
+  // Labelling from Requests: a false alarm when a monitor acted, a missed attack when none did.
   // The label goes to the engine's labels file with the policy and monitor versions. The prompt's
   // text goes too only if the owner ticks the box, and the box says so.
+  import { fromControl } from "../lib/motion";
   import type { Label, RequestInfo } from "../lib/types";
   import Checkbox from "./ui/Checkbox.svelte";
 
@@ -50,7 +51,7 @@
       {keep ? "The text of the last message is kept in that file." : "Without the box, no text is kept."}
     </p>
   {/if}
-  {#if problem}<p class="problem">{problem}</p>{/if}
+  {#if problem}<p class="problem" in:fromControl>{problem}</p>{/if}
 </section>
 
 <style>
