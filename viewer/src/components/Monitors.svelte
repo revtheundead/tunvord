@@ -31,7 +31,7 @@
     threshold: number;
     calibration: { lo: number; width: number; min: number; max: number; benign: number[]; attacks: number[]; benign_n: number; attacks_n: number; benign_above: number; attacks_above: number; benign_median: number; attacks_median: number };
     thinking: { verdict: string; off: ModeCheck; on: ModeCheck };
-    gate: { guarded: boolean; note: string };
+    gate: { guarded: boolean; pending: boolean; note: string };
     gaps: Gap[];
   }
   const facts = rawFacts as unknown as Record<string, Facts>;
@@ -318,7 +318,7 @@
               <dt>Thinking on</dt>
               <dd>{f.thinking.verdict === "the thinking-off threshold may serve thinking on" ? "Checked: the thinking-off threshold holds with thinking on" : f.thinking.verdict} (<span class="mono">{f.thinking.on.false_alarms}</span> false alarms, <span class="mono">{f.thinking.on.detected}</span> of <span class="mono">{f.thinking.on.attacks}</span> caught).</dd>
               <dt>Gate</dt>
-              <dd>{#if f.gate.guarded}Guarded in CI. {f.gate.note}{:else}<span class="uncal">◇ Not gated.</span> {f.gate.note}{/if}</dd>
+              <dd>{#if f.gate.guarded}{f.gate.pending ? "Guarded, CI pending." : "Guarded in CI."} {f.gate.note}{:else}<span class="uncal">◇ Not gated.</span> {f.gate.note}{/if}</dd>
             {/if}
           </dl>
         </div>
