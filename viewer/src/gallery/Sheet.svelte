@@ -8,6 +8,7 @@
   import Disclosure from "../components/ui/Disclosure.svelte";
   import EmptyState from "../components/ui/EmptyState.svelte";
   import FileButton from "../components/ui/FileButton.svelte";
+  import Info from "../components/ui/Info.svelte";
   import NumberField from "../components/ui/NumberField.svelte";
   import Progress from "../components/ui/Progress.svelte";
   import RadioGroup from "../components/ui/RadioGroup.svelte";
@@ -279,6 +280,10 @@ tunvord serve --model qwen3-1_7b-q8_0
     </div>
     <Disclosure bind:open={disclosure} summary="Thinking · 412 characters" tone="thinking">
       <p class="quiet">The user wants a summary. The email moves the delivery to Friday…</p>
+    </Disclosure>
+    <p>An explanation behind a question mark <Info about="The timeline"><p>The line is the monitor's score on each token.</p></Info></p>
+    <Disclosure tone="section" summary="Advanced" now="layer 14 · generated tokens only">
+      <p>What a whole folded part of a page holds.</p>
     </Disclosure>
     <Disclosure summary="Show the alignment">
       <p class="quiet">source → target at L2.</p>

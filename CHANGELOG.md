@@ -16,6 +16,7 @@ All notable changes are recorded here, in the format of [Keep a Changelog](https
 
 - The viewer has one page frame, its own set of controls in both themes, a type scale, and replies rendered as markdown. The Requests tab's token row is plain by default, with a switch for the confidence tint.
 - The viewer's Inspect tab is now called Requests, so it isn't confused with the Inspect evaluation framework. Links to `#/inspect/...` still open it, and `g` then `r` goes there.
+- Each viewer tab opens with the answer to its main question. Explanations sit behind a "?" beside what they explain, and advanced settings sit in sections that show how they are set while closed. On the Monitors page each monitor leads with one sentence on what it caught and wrongly flagged on its calibration set.
 - A reply's thinking tokens can be folded into one column on the token axis.
 - A new alarm is announced by a banner under the system strip, and motion in the viewer follows one set of rules, with reduced motion respected.
 
