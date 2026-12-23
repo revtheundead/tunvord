@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   bench:
+    # Only in the main repository, where minutes are free; not in forks.
+    if: github.repository == 'revtheundead/tunvord'
     strategy:
       fail-fast: false
       matrix:

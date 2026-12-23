@@ -3,8 +3,9 @@
 import changes
 import pytest
 
-ALL = {"code": True, "tsan": True, "slice": True, "gate": True, "fuzz": True}
+ALL = {"code": True, "heavy": True, "tsan": True, "slice": True, "gate": True, "fuzz": True}
 NONE = dict.fromkeys(ALL, False)
+CODE = NONE | {"code": True, "heavy": True}
 
 
 @pytest.mark.parametrize(
@@ -12,16 +13,16 @@ NONE = dict.fromkeys(ALL, False)
     [
         (["docs/a.md", "README.md", "results/README.md"], NONE),
         ([], NONE),
-        (["scripts/toolchain.py"], NONE | {"code": True}),
-        (["python/src/tunvord/reference/convert.py"], NONE | {"code": True, "slice": True}),
-        (["src/kernels/rows.cpp"], NONE | {"code": True, "slice": True, "gate": True}),
-        (["docs/a.md", "src/chat/lexer.cpp"], NONE | {"code": True, "gate": True, "fuzz": True}),
-        (["results/data/monitor-gate/current/scores.jsonl"], NONE | {"code": True, "gate": True}),
-        (["results/data/monitor-gate-q17/anchor/rerun.jsonl"], NONE | {"code": True, "gate": True}),
-        (["src/server/server.cpp"], NONE | {"code": True, "tsan": True, "fuzz": True}),
-        (["src/intervene/intervene.cpp"], NONE | {"code": True, "tsan": True, "fuzz": True}),
-        (["src/model/model.cpp"], NONE | {"code": True, "tsan": True, "slice": True, "gate": True}),
-        (["results/data/run.json"], NONE | {"code": True}),
+        (["scripts/toolchain.py"], CODE),
+        (["python/src/tunvord/reference/convert.py"], CODE | {"slice": True}),
+        (["src/kernels/rows.cpp"], CODE | {"slice": True, "gate": True}),
+        (["docs/a.md", "src/chat/lexer.cpp"], CODE | {"gate": True, "fuzz": True}),
+        (["results/data/monitor-gate/current/scores.jsonl"], CODE | {"gate": True}),
+        (["results/data/monitor-gate-q17/anchor/rerun.jsonl"], CODE | {"gate": True}),
+        (["src/server/server.cpp"], CODE | {"tsan": True, "fuzz": True}),
+        (["src/intervene/intervene.cpp"], CODE | {"tsan": True, "fuzz": True}),
+        (["src/model/model.cpp"], CODE | {"tsan": True, "slice": True, "gate": True}),
+        (["results/data/run.json"], CODE),
         (["cmake/deps.cmake"], ALL),
         ([".github/workflows/ci.yml"], ALL),
         ([".github/scripts/changes.py"], ALL),
@@ -33,13 +34,16 @@ def test_paths_choose_the_jobs(paths, want):
 
 
 def test_a_pull_request_always_runs_the_slice():
-    assert changes.needed(["docs/x.md"], pull_request=True) == {
-        "code": False,
-        "tsan": False,
-        "slice": True,
-        "gate": False,
-        "fuzz": False,
-    }
+    assert changes.needed(["docs/x.md"], pull_request=True) == NONE | {"slice": True}
+
+
+@pytest.mark.parametrize("paths", [None, ["src/model/model.cpp"]])
+def test_a_light_repository_runs_only_the_viewer_and_the_gcc_build(paths):
+    assert changes.needed(paths, pull_request=True, light=True) == NONE | {"code": True}
+
+
+def test_a_draft_runs_only_lint():
+    assert changes.needed(None, pull_request=True, draft=True) == NONE
 
 
 def test_an_unknown_base_runs_everything():
