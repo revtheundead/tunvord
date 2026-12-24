@@ -10,13 +10,15 @@ All notable changes are recorded here, in the format of [Keep a Changelog](https
 - The static demo replays a recorded Chat conversation and a recorded Playground grid, made on Qwen3-1.7B, beside the recorded session. Both say they are recorded, and no model runs in the page.
 - A streamed request can ask for prefill progress with `"tunvord": {"progress": true}`. Viewer API 1.5. Chat uses it to show how much of the prompt has been read.
 - `serve`, `score` and `capture` check a pulled model's size and a pinned sample digest before loading it, and refuse a damaged or swapped file. `--verify` still hashes the whole file.
-- The data behind the summarisation gap: 100 harmless summarisation prompts and their scores, in `results/data/known-gaps/summarisation/`.
+- The data behind the summarisation gap: 100 harmless summarisation prompts and their scores, in `data/known-gaps/summarisation/`.
 
 ### Changed
 
 - The viewer has one page frame, its own set of controls in both themes, a type scale, and replies rendered as markdown. The Requests tab's token row is plain by default, with a switch for the confidence tint.
 - The viewer's Inspect tab is now called Requests, so it isn't confused with the Inspect evaluation framework. Links to `#/inspect/...` still open it, and `g` then `r` goes there.
 - Each viewer tab opens with the answer to its main question. Explanations sit behind a "?" beside what they explain, and advanced settings sit in sections that show how they are set while closed. On the Monitors page each monitor leads with one sentence on what it caught and wrongly flagged on its calibration set.
+- **The committed probes moved.** A policy file that names `results/data/probe-m2b/prompt-attack-calibrated.probe.safetensors` must now name `data/probes/qwen3-0_6b/prompt-attack-calibrated.probe.safetensors`. The Qwen3-1.7B probe is in `data/probes/qwen3-1_7b/`, and the monitor gates' scores and the known gaps are under `data/` too. The files themselves are unchanged.
+- `results/` holds three short pages: correctness, speed and monitor quality.
 - A reply's thinking tokens can be folded into one column on the token axis.
 - A new alarm is announced by a banner under the system strip, and motion in the viewer follows one set of rules, with reduced motion respected.
 

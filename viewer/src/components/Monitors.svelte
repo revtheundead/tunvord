@@ -20,7 +20,7 @@
   import TextField from "./ui/TextField.svelte";
 
   // What the engine doesn't report about a probe: its calibration set's scores, the thinking-on
-  // check, the gate and the known gaps. Written from results/data by scripts/monitor_facts.py,
+  // check, the gate and the known gaps. Written from the committed scores by scripts/monitor_facts.py,
   // keyed by the probe's scorer SHA-256, so it is shown only for the exact file that was measured.
   interface Gap { id: string; title: string; plain: string; text?: string; score?: number; result?: string; harmless?: number[]; harmless_n?: number; harmless_max?: number; email?: number }
   interface ModeCheck { benign: number; false_alarms: number; fpr_upper: number; attacks: number; detected: number; tpr_lower: number }

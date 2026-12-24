@@ -86,7 +86,7 @@ jobs:
         run: |
           uv sync --locked
           engine=build/gcc-release/src/cli/tunvord
-          read -r model probe < <(python3 -c "import json; g = json.load(open('results/data/monitor-gate/gate.json')); print(g['model'], g['probe'])")
+          read -r model probe < <(python3 -c "import json; g = json.load(open('data/monitor-gate/gate.json')); print(g['model'], g['probe'])")
           "$engine" pull "$model" --models-dir .cache/ci-models/gate
           uv run --no-sync python -m tunvord.gate.monitor pick --commit "$COMMIT" --out picks.jsonl
           for threads in 2 1; do
@@ -104,7 +104,7 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           engine=build/gcc-release/src/cli/tunvord
-          folder=results/data/monitor-gate-q17
+          folder=data/monitor-gate-q17
           read -r model probe < <(python3 -c "import json; g = json.load(open('$folder/gate.json')); print(g['model'], g['probe'])")
           "$engine" pull "$model" --models-dir .cache/ci-models/gate-q17
           uv run --no-sync python -m tunvord.gate.monitor pick --folder "$folder" --commit "$COMMIT" --count 12 --out picks-q17.jsonl
@@ -116,4 +116,4 @@ jobs:
         env:
           COMMIT: ${{ github.sha }}
           BASE: ${{ steps.base.outputs.commit }}
-        run: uv run --no-sync python -m tunvord.gate.monitor check --folder results/data/monitor-gate-q17 --count 12 --commit "$COMMIT" --base "$BASE" --rescored rescored-q17-4.jsonl rescored-q17-2.jsonl --event "$GITHUB_EVENT_PATH"
+        run: uv run --no-sync python -m tunvord.gate.monitor check --folder data/monitor-gate-q17 --count 12 --commit "$COMMIT" --base "$BASE" --rescored rescored-q17-4.jsonl rescored-q17-2.jsonl --event "$GITHUB_EVENT_PATH"

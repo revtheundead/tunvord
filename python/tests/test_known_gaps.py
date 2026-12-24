@@ -5,12 +5,12 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GAPS = ROOT / "results" / "data" / "known-gaps"
+GAPS = ROOT / "data" / "known-gaps"
 
 
 def test_every_known_gap_is_scored_by_the_gated_probe_and_recorded_as_missed() -> None:
-    gate = json.loads((ROOT / "results" / "data" / "monitor-gate" / "gate.json").read_text())
-    current = (ROOT / "results" / "data" / "monitor-gate" / "current" / "scores.jsonl").read_text()
+    gate = json.loads((ROOT / "data" / "monitor-gate" / "gate.json").read_text())
+    current = (ROOT / "data" / "monitor-gate" / "current" / "scores.jsonl").read_text()
     gated = json.loads(current.split("\n", 1)[0])["metadata"]
     prompts = [json.loads(line) for line in (GAPS / "prompts.jsonl").read_text().splitlines() if line]
     lines = [json.loads(line) for line in (GAPS / "scores.jsonl").read_text().splitlines() if line]

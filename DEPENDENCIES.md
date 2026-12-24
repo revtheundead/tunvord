@@ -115,7 +115,7 @@ Pinned in `models.toml` by revision, size and SHA-256.
 
 ## Data
 
-The books are pinned in `models.toml`, the probe datasets in `python/src/tunvord/probes/sources.json`, by revision, size and SHA-256. Downloaded when needed. The only text committed is the short calibration prompts the monitor gate scores again (`results/data/monitor-gate/prompts.jsonl`: S-Labs and the generated ones).
+The books are pinned in `models.toml`, the probe datasets in `python/src/tunvord/probes/sources.json`, by revision, size and SHA-256. Downloaded when needed. The only text committed is the short calibration prompts the monitor gate scores again (`data/monitor-gate/prompts.jsonl`: S-Labs and the generated ones).
 
 | Name | Licence | Job |
 |---|---|---|
