@@ -3,7 +3,7 @@
   "model": "qwen3-1_7b-q8_0",
   "model_sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
   "base_model": "Qwen/Qwen3-1.7B",
-  "probe_file": "results/data/probe-q17/prompt-attack-calibrated.probe.safetensors",
+  "probe_file": "data/probes/qwen3-1_7b/prompt-attack-calibrated.probe.safetensors",
   "layer": 16,
   "threshold": 1.54,
   "calibration": {

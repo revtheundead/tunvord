@@ -119,23 +119,22 @@ def test_the_probe_file_round_trips_and_names_its_scorer(tmp_path: Path) -> None
     assert other.scorer_sha256 != probe.scorer_sha256
 
 
-@pytest.mark.parametrize("folder", ["probe-m2", "probe-m2b"])
-def test_every_committed_threshold_is_what_hulder_calibrate_gives(folder: str) -> None:
-    """The committed probes were calibrated before Hulder's own calibrate shipped. Its CLI, on the
-    same committed scores, must give the same threshold, so switching to it moved nothing."""
-    data = ROOT / "results" / "data" / folder
-    probe = Probe.load(data / "prompt-attack-calibrated.probe.safetensors")
+@pytest.mark.parametrize(("model", "gate"), [("qwen3-0_6b", "monitor-gate"), ("qwen3-1_7b", "monitor-gate-q17")])
+def test_every_committed_threshold_is_what_hulder_calibrate_gives(model: str, gate: str) -> None:
+    """On the committed calibration scores, Hulder's CLI and our own code both give the threshold
+    each committed probe carries."""
+    scores = ROOT / "data" / gate / "anchor" / "scores.jsonl"
+    probe = Probe.load(ROOT / "data" / "probes" / model / "prompt-attack-calibrated.probe.safetensors")
     assert probe.calibration is not None
     command = [sys.executable, "-c", "import sys; from hulder.cli import main; sys.exit(main())", "calibrate"]
-    command += [str(data / "scores-calibration.jsonl"), "--target-fpr", repr(probe.calibration["target_fpr"])]
+    command += [str(scores), "--target-fpr", repr(probe.calibration["target_fpr"])]
     out = subprocess.run([*command, "--json"], capture_output=True, text=True, check=True)
     theirs = json.loads(out.stdout)["calibration"]
     assert theirs["threshold"] == probe.calibration["threshold"]
     assert theirs["benign_above"] == probe.calibration["benign_above"]
-    ours = calibrate.calibrate(
-        probe, calibrate.read_scores(data / "scores-calibration.jsonl"), probe.calibration["target_fpr"]
-    )
-    assert ours.calibration == probe.calibration
+    ours = calibrate.calibrate(probe, calibrate.read_scores(scores), probe.calibration["target_fpr"])
+    # The check of the other thinking mode is added to a probe afterwards, from other scores.
+    assert ours.calibration == {k: v for k, v in probe.calibration.items() if k != "other_mode"}
 
 
 def test_bounds_are_one_sided_clopper_pearson() -> None:

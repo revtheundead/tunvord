@@ -1,11 +1,11 @@
-// PERF(results/kernels-avx2.md): q8_0_rows_avx2
-// PERF(results/kernels-avx2.md): bf16_rows_avx2
-// PERF(results/kernels-avx2.md): q4_k_rows_avx2
-// PERF(results/kernels-avx2.md): q6_k_rows_avx2
-// PERF(results/kernels-avx2.md): dot_f32_avx2
-// PERF(results/kernels-avx2.md): dot_f16_avx2
-// PERF(results/kernels-avx2.md): add_f32_avx2
-// PERF(results/kernels-avx2.md): add_f16_avx2
+// PERF(results/speed.md): q8_0_rows_avx2
+// PERF(results/speed.md): bf16_rows_avx2
+// PERF(results/speed.md): q4_k_rows_avx2
+// PERF(results/speed.md): q6_k_rows_avx2
+// PERF(results/speed.md): dot_f32_avx2
+// PERF(results/speed.md): dot_f16_avx2
+// PERF(results/speed.md): add_f32_avx2
+// PERF(results/speed.md): add_f16_avx2
 //
 // AVX2 with FMA and F16C. Compiled into every x86-64 build by target attributes, and called only
 // where isa.cpp found the CPU has them.

@@ -1,6 +1,6 @@
 """The monitor gate: did a change move the monitor's decisions?
 
-Scores of the whole calibration set are committed under results/data/monitor-gate/, in two
+Scores of the whole calibration set are committed under data/monitor-gate/, in two
 folders. `current` is what this tree's engine gives. `anchor` is what the engine gave when the
 monitor's threshold was calibrated. Each has `scores.jsonl` and `rerun.jsonl`, the same prompts
 scored again with another thread count.
@@ -43,7 +43,7 @@ from tunvord.probes.probefile import Probe
 
 ROOT = Path(__file__).resolve().parents[4]
 # The default gate: the 0.6B monitor. Each gated probe has its own folder (--folder).
-FOLDER = Path("results/data/monitor-gate")
+FOLDER = Path("data/monitor-gate")
 PASS, FAIL, REVIEW = 0, 1, 12
 HULDER_STALE, HULDER_DEGRADED = 10, 11
 LABEL = "gate-reviewed"

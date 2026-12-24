@@ -202,7 +202,7 @@ def test_missing_files_fail_rather_than_pass(repo: Repo) -> None:
 
 
 def test_a_gate_in_its_own_folder_reads_only_that_folder(tmp_path: Path) -> None:
-    other = Repo(tmp_path, Path("results/data/monitor-gate-q17"))
+    other = Repo(tmp_path, Path("data/monitor-gate-q17"))
     assert not (tmp_path / monitor.FOLDER).exists()
     assert other.run() == 0
     assert other.asked == ["anchor"]

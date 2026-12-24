@@ -1,14 +1,14 @@
-// PERF(results/kernels-neon.md): q8_0_rows_neon
-// PERF(results/kernels-neon.md): bf16_rows_neon
-// PERF(results/kernels-neon.md): q4_k_rows_neon
-// PERF(results/kernels-neon.md): q6_k_rows_neon
-// PERF(results/kernels-neon.md): dot_f32_neon
-// PERF(results/kernels-neon.md): dot_f16_neon
-// PERF(results/kernels-neon.md): add_f32_neon
-// PERF(results/kernels-neon.md): add_f16_neon
-// PERF(results/kernels-neon.md): q8_0_rows_neon_dot
-// PERF(results/kernels-neon.md): q4_k_rows_neon_dot
-// PERF(results/kernels-neon.md): q6_k_rows_neon_dot
+// PERF(results/speed.md): q8_0_rows_neon
+// PERF(results/speed.md): bf16_rows_neon
+// PERF(results/speed.md): q4_k_rows_neon
+// PERF(results/speed.md): q6_k_rows_neon
+// PERF(results/speed.md): dot_f32_neon
+// PERF(results/speed.md): dot_f16_neon
+// PERF(results/speed.md): add_f32_neon
+// PERF(results/speed.md): add_f16_neon
+// PERF(results/speed.md): q8_0_rows_neon_dot
+// PERF(results/speed.md): q4_k_rows_neon_dot
+// PERF(results/speed.md): q6_k_rows_neon_dot
 //
 // The Armv8.0-A baseline, which every 64-bit Arm core has, and the _neon_dot kernels, which use the
 // dot-product instructions by target attributes and are called only where isa.cpp found them.

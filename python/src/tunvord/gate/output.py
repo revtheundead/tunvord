@@ -41,7 +41,7 @@ from tunvord.reference import check_file, load_model
 from tunvord.reference.textset import fetch, load_textset, windows
 
 ROOT = Path(__file__).resolve().parents[4]
-# The correctness check's seed for Qwen3-0.6B (results/data/correctness-qwen3-0_6b-2026-12-01.json).
+# The correctness check's seed for Qwen3-0.6B (results/correctness.md).
 SEED = 1816795219
 FIRST, LAST = 64, 127  # llama.cpp's scored positions in a 128-token chunk: [FIRST, LAST)
 TOLERANCE = 1.1
